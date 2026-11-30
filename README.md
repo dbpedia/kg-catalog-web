@@ -19,3 +19,61 @@ A static multi-page for a modern, interactive knowledge graph catalog.
 - `assets/js/index.js`: landing page rendering logic and live SPARQL-backed overview data.
 - `assets/js/catalog.js`: live Databus/Moss catalog loading, domain filtering, and sorting logic.
 - `assets/js/kg.js`: KG profile rendering logic and live metadata enrichment.
+
+## Size metrics
+
+**Total Data Volume** reads `dcat:byteSize` for
+`https://databus.dbpedia.org/knowledge-graph-catalog` from MOSS. The producer
+stores this in the `kg-catalog-metadata` entry. Individual KGs read the same
+predicate on their Databus group URI. Size means the sum of known distribution
+file sizes for the latest registered version of each artifact; the catalog total
+is the sum of KG sizes. It does not establish download availability. The frontend
+does not recompute distribution totals or fall back to all-version Databus sums.
+
+The total shows **Loading…** until the response arrives, then a decimal byte size
+or **Unavailable**. Individual missing, invalid, conflicting or unsafe numeric
+sizes show **Unknown**. A measured zero shows **0 B**. Duplicate equal values are
+accepted; distinct values are not resolved by taking a maximum. Unknown sizes
+sort after known sizes and are omitted from largest-KG rankings. They remain in
+listings, profiles and the visualization (which retains its equal-weight nodes).
+The catalog aggregate resource is excluded from individual KGs.
+
+The catalog-level production MOSS entry may be absent until populated by the
+backend; **Unavailable** is expected in that case.
+
+## Local preview and tests
+
+No build step is required:
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open <http://127.0.0.1:8000/>. Live pages need MOSS and Databus access.
+
+Run the dependency-free shared-logic tests with Node 20 or newer:
+
+```sh
+node --test tests/size-metrics.test.cjs
+```
+
+The optional browser tests use Playwright and D3 as **test tooling only**. Install
+them outside the repository, keeping the website dependency-free:
+
+```sh
+npm install --prefix /tmp/kg-catalog-test-tools playwright@1.65.1 d3@7.8.5
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kg-catalog-test-tools/browsers \
+  node /tmp/kg-catalog-test-tools/node_modules/playwright/cli.js install chromium
+PLAYWRIGHT_BROWSERS_PATH=/tmp/kg-catalog-test-tools/browsers \
+PLAYWRIGHT_MODULE=/tmp/kg-catalog-test-tools/node_modules/playwright \
+D3_TEST_PATH=/tmp/kg-catalog-test-tools/node_modules/d3/dist/d3.min.js \
+  node --test tests/browser.test.cjs
+```
+
+Browser tests start and stop their own localhost server and mock all external
+requests. Fixtures cover normal/zero/missing/invalid/conflicting values,
+duplicate metadata joins, catalog-resource exclusion, endpoint failures, sorting,
+rankings, visualization tooltips, profile navigation and reloads, prototype-property
+and ordinary unknown IDs, related-KG domain constraints, 320/375/1280px layouts,
+and keyboard/touch access to the volume explanation.
+They do not verify live production metadata or replace screen-reader testing.

@@ -46,7 +46,7 @@
               <h3 id="pName">-</h3>
               <p class="desc" id="pDesc">-</p>
               <dl>
-                <dt>Dump size</dt><dd id="pTriples">-</dd>
+                <dt title="Combined file size of the latest registered version of each artifact. Download availability is not guaranteed.">KG size</dt><dd id="pTriples">-</dd>
                 <dt>Last updated</dt><dd id="pUpdated">-</dd>
                 <dt>License</dt><dd id="pLicense">-</dd>
               </dl>
@@ -64,7 +64,15 @@
           <div class="stat-cell"><b id="statGraphs">-</b><span>tracked knowledge graphs</span></div>
           <div class="stat-cell"><b id="statUpdated30">-</b><span>KGs updated in the last 30 days</span></div>
           <div class="stat-cell"><b id="statTopDomain">-</b><span>most represented domain</span></div>
-          <div class="stat-cell"><b id="statTotalSize">-</b><span>total size of cataloged KG data</span></div>
+          <div class="stat-cell">
+            <b id="statTotalSize" role="status" aria-live="polite">Loading…</b>
+            <div class="volume-label">Total Data Volume
+              <details class="volume-help">
+                <summary aria-label="About Total Data Volume" aria-describedby="volume-description">ⓘ</summary>
+                <div id="volume-description" role="tooltip">Combined file size of the latest registered version of each artifact across all cataloged Knowledge Graphs. Download availability is not guaranteed.</div>
+              </details>
+            </div>
+          </div>
         </div>
       </section>
 

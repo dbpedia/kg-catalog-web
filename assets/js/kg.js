@@ -12,10 +12,11 @@ PREFIX void: <http://rdfs.org/ns/void#>
 SELECT ?kgDatabusUri ?size ?homepage ?domain ?keyword ?sparqlEndpoint ?maintainerName ?maintainerMbox
 WHERE {
   VALUES ?kgDatabusUri { <{{KG_DATABUS_URI}}> }
-  ?kgDatabusUri a databus:Group ;
-    dcat:byteSize ?size ;
-    foaf:homepage ?homepage ;
-    dcterms:subject ?domain .
+  ?kgDatabusUri a databus:Group .
+  FILTER(STRSTARTS(STR(?kgDatabusUri), "https://databus.dbpedia.org/knowledge-graph-catalog/"))
+  OPTIONAL { ?kgDatabusUri dcat:byteSize ?size . }
+  OPTIONAL { ?kgDatabusUri foaf:homepage ?homepage . }
+  OPTIONAL { ?kgDatabusUri dcterms:subject ?domain . }
 
   OPTIONAL { ?kgDatabusUri schema:keywords ?keyword . }
   OPTIONAL { ?kgDatabusUri void:sparqlEndpoint ?sparqlEndpoint . }
@@ -39,9 +40,10 @@ PREFIX dcterms: <http://purl.org/dc/terms/>
 SELECT ?kgDatabusUri ?size ?domain
 WHERE {
   VALUES ?domain { "{{DOMAIN_VALUE}}" }
-  ?kgDatabusUri a databus:Group ;
-    dcat:byteSize ?size ;
-    dcterms:subject ?domain .
+  ?kgDatabusUri a databus:Group .
+  FILTER(STRSTARTS(STR(?kgDatabusUri), "https://databus.dbpedia.org/knowledge-graph-catalog/"))
+  OPTIONAL { ?kgDatabusUri dcat:byteSize ?size . }
+  ?kgDatabusUri dcterms:subject ?domain .
 }`;
 
   function escapeSparqlString(value) {
@@ -266,11 +268,6 @@ ORDER BY DESC(?lastModified)`;
       .join("");
   }
 
-  function parseSizeBytes(value) {
-    const num = Number(value);
-    return Number.isFinite(num) ? num : 0;
-  }
-
   function extractLastSegment(value) {
     const text = String(value || "").replace(/\/+$/, "");
     const hashIndex = text.lastIndexOf("#");
@@ -315,7 +312,7 @@ ORDER BY DESC(?lastModified)`;
     const root = document.getElementById("kg-root");
     const related = all
       .filter((x) => x.domain === item.domain && x.id !== item.id)
-      .sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0))
+      .sort(KGUtils.compareSizes)
       .slice(0, 7);
 
     const lastUpdatedText = item.lastUpdated
@@ -376,8 +373,8 @@ ORDER BY DESC(?lastModified)`;
       sparqlButton +
       "</div>" +
       '<div class="kv">' +
-      "<div>Latest dump size</div><div>" +
-      e(KGUtils.formatBytes(item.sizeBytes || 0)) +
+      '<div title="' + e(KGUtils.SIZE_DESCRIPTION) + '">KG size</div><div>' +
+      e(KGUtils.formatBytes(item.sizeBytes)) +
       "</div>" +
       "<div>Last update</div><div>" +
       lastUpdatedText +
@@ -414,7 +411,7 @@ ORDER BY DESC(?lastModified)`;
             e(r.lastUpdated ? KGUtils.formatRelative(r.lastUpdated) : "n/a") +
             "</div></div>" +
             '<div class="value">' +
-            e(KGUtils.formatBytes(r.sizeBytes || 0)) +
+            e(KGUtils.formatBytes(r.sizeBytes)) +
             "</div>" +
             "</li>"
           );
@@ -444,7 +441,7 @@ ORDER BY DESC(?lastModified)`;
     rows.forEach((row) => {
       const kgDatabusUri = row.kgDatabusUri?.value || "";
       const id = extractLastSegment(kgDatabusUri);
-      if (!id) return;
+      if (!id || !KGUtils.isIndividualKg(kgDatabusUri)) return;
 
       const domain = labelizeDomain(row.domain?.value || "");
       const existing = grouped.get(id) || {
@@ -455,7 +452,7 @@ ORDER BY DESC(?lastModified)`;
         sparqlEndpoint: row.sparqlEndpoint?.value || "",
         keywords: [],
         maintainers: [],
-        sizeBytes: parseSizeBytes(row.size?.value),
+        sizeBytes: null,
         description: "",
         lastUpdated: "",
         license: "",
@@ -467,7 +464,7 @@ ORDER BY DESC(?lastModified)`;
         grouped.set(id, existing);
       }
 
-      existing.sizeBytes = Math.max(existing.sizeBytes, parseSizeBytes(row.size?.value));
+      KGUtils.addSizeValue(existing, row.size?.value);
       if (!existing.homepage && row.homepage?.value) existing.homepage = row.homepage.value;
       if (!existing.sparqlEndpoint && row.sparqlEndpoint?.value) existing.sparqlEndpoint = row.sparqlEndpoint.value;
 
@@ -511,19 +508,19 @@ ORDER BY DESC(?lastModified)`;
     rows.forEach((row) => {
       const kgDatabusUri = row.kgDatabusUri?.value || "";
       const id = extractLastSegment(kgDatabusUri);
-      if (!id) return;
+      if (!id || !KGUtils.isIndividualKg(kgDatabusUri)) return;
 
       const existing = grouped.get(id) || {
         id,
         name: labelizeId(id),
         domain: labelizeDomain(row.domain?.value || ""),
-        sizeBytes: 0,
+        sizeBytes: null,
         lastUpdated: "",
         kgDatabusUri,
         sourceDomainUri: row.domain?.value || ""
       };
 
-      existing.sizeBytes = Math.max(existing.sizeBytes, parseSizeBytes(row.size?.value));
+      KGUtils.addSizeValue(existing, row.size?.value);
       grouped.set(id, existing);
     });
 
@@ -547,7 +544,7 @@ ORDER BY DESC(?lastModified)`;
     return rows.reduce((acc, row) => {
       const kgUri = row.kg?.value || "";
       const id = extractLastSegment(kgUri);
-      if (!id) return acc;
+      if (!id || !KGUtils.isIndividualKg(kgUri)) return acc;
 
       acc[id] = {
         name: row.kgTitle?.value || labelizeId(id),
@@ -556,7 +553,7 @@ ORDER BY DESC(?lastModified)`;
         license: row.license?.value || ""
       };
       return acc;
-    }, {});
+    }, Object.create(null));
   }
 
   document.addEventListener("DOMContentLoaded", async function () {
@@ -571,7 +568,18 @@ ORDER BY DESC(?lastModified)`;
 
     try {
       const kgDatabusUri = KG_DATABUS_BASE_URI + encodeURIComponent(id);
-      const [catalog, metadataById] = await Promise.all([loadCatalogData(kgDatabusUri), loadKgMetadataMap()]);
+      const [moss, databus] = await Promise.allSettled([loadCatalogData(kgDatabusUri), loadKgMetadataMap()]);
+      if (moss.status === "rejected") console.error("Could not load MOSS profile metadata:", moss.reason);
+      if (databus.status === "rejected") console.error("Could not load Databus profile metadata:", databus.reason);
+      const catalog = moss.status === "fulfilled" ? moss.value : [];
+      const metadataById = databus.status === "fulfilled" ? databus.value : Object.create(null);
+      if (!byId(catalog, id) && Object.prototype.hasOwnProperty.call(metadataById, id)) {
+        catalog.push({ id, kgDatabusUri, sizeBytes: null, domain: "", keywords: [], maintainers: [] });
+      }
+      if (!byId(catalog, id) && (moss.status === "rejected" || databus.status === "rejected")) {
+        document.getElementById("kg-root").innerHTML = '<section class="card detail"><h1>Profile unavailable</h1><p>Could not load profile metadata. Please try again later.</p><a href="catalog.html">Go to browse</a></section>';
+        return;
+      }
       const merged = catalog.map((item) => {
         const metadata = metadataById[item.id] || {};
         return {

@@ -1,0 +1,234 @@
+// Optional dev tooling only; the website itself has no npm dependencies.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const fixture = require('./fixtures/catalog.cjs');
+const d3Path = process.env.D3_TEST_PATH || path.join(path.dirname(require.resolve('d3')), '../dist/d3.min.js');
+const root = path.resolve(__dirname, '..');
+
+function eventually(page, fn, arg) { return page.waitForFunction(fn, arg); }
+
+test('fixture browser checks', async (t) => {
+  const server = http.createServer((req, res) => {
+    const file = path.join(root, new URL(req.url, 'http://localhost').pathname.replace(/^\//, '') || 'index.html');
+    fs.readFile(file, (err, content) => {
+      if (err) { res.writeHead(404); res.end(); return; }
+      const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
+      res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
+      res.end(content);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = 'http://127.0.0.1:' + server.address().port;
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  let totalValues = ['2500000000'];
+  let failMoss = false;
+  let failDatabus = false;
+  let delayTotal = false;
+  let releaseTotal;
+  const queries = [];
+  const relatedResponses = [];
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/sparql') {
+      const query = url.searchParams.get('query');
+      queries.push({ host: url.host, query });
+      const isMoss = url.host === 'moss.dev.dbpedia.link';
+      if (isMoss ? failMoss : failDatabus) return route.fulfill({ status: 503, body: 'Fixture failure' });
+      let rows;
+      if (query.includes('SELECT ?totalBytes')) {
+        assert.equal(isMoss, true);
+        assert.match(query, /<https:\/\/databus.dbpedia.org\/knowledge-graph-catalog> dcat:byteSize/);
+        assert.doesNotMatch(query, /SUM|distribution/);
+        if (delayTotal) await new Promise((resolve) => { releaseTotal = resolve; });
+        rows = totalValues.map((value) => ({ totalBytes: fixture.literal(value) }));
+      } else if (isMoss) {
+        assert.match(query, /OPTIONAL \{ \?kgDatabusUri dcat:byteSize \?size/);
+        assert.match(query, /FILTER\(STRSTARTS/);
+        rows = fixture.moss;
+        const kg = query.match(/VALUES \?kgDatabusUri \{ <([^>]+)>/);
+        if (kg) rows = rows.filter((row) => row.kgDatabusUri.value === kg[1]);
+        if (query.includes('VALUES ?domain')) {
+          const domain = query.match(/VALUES \?domain \{ ("(?:[^"\\]|\\.)*") \}/);
+          assert.ok(domain, 'Related query must bind a domain literal');
+          assert.match(query, /^\s*\?kgDatabusUri dcterms:subject \?domain \./m);
+          const value = JSON.parse(domain[1]);
+          rows = rows.filter((row) => row.domain?.value === value);
+          relatedResponses.push({ domain: value, ids: rows.map((row) => row.kgDatabusUri.value) });
+        }
+      } else if (query.includes('updatedKGs')) {
+        rows = [{ updatedKGs: fixture.literal('2') }];
+      } else {
+        rows = fixture.databus;
+      }
+      return route.fulfill({ json: { results: { bindings: rows } } });
+    }
+    if (url.origin === baseUrl) return route.continue();
+    if (url.pathname.endsWith('/d3.min.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(d3Path, 'utf8') });
+    // No third-party network traffic during tests (fonts, logo).
+    return route.fulfill({ body: '', status: 200 });
+  });
+
+  await t.test('homepage loading, total, rankings, aggregate exclusion and visualization', async () => {
+    delayTotal = true;
+    await page.goto(baseUrl);
+    await eventually(page, () => document.querySelector('#statGraphs').textContent === '9');
+    assert.equal(await page.locator('#statTotalSize').textContent(), 'Loading…');
+    await eventually(page, () => document.querySelectorAll('#graph circle').length > 0);
+    assert.equal(await page.evaluate(() => window.d3.version), '7.8.5', 'Test D3 must match production');
+    while (!releaseTotal) await new Promise((resolve) => setTimeout(resolve, 10));
+    releaseTotal(); delayTotal = false;
+    await eventually(page, () => document.querySelector('#statTotalSize').textContent === '2.5 GB');
+    assert.deepEqual(await page.locator('#largest-list .value').allTextContents(), ['2.5 GB', '1.0 KB', '0 B']);
+    assert.deepEqual(await page.locator('#largest-list a').allTextContents(), ['Normal <KG>', 'small', 'zero']);
+    assert.equal(await page.locator('#graph circle').evaluateAll((nodes) => nodes.filter((node) => node.__data__.depth === 2).length), 9);
+    const missing = page.locator('#graph circle');
+    const index = await page.locator('#graph circle').evaluateAll((nodes) => nodes.findIndex((node) => node.__data__.data.id === 'missing'));
+    await missing.nth(index).dispatchEvent('mouseenter');
+    assert.match(await page.locator('#tooltip').textContent(), /Unknown KG size/);
+    await missing.nth(index).dispatchEvent('click');
+    assert.equal(await page.locator('#pTriples').textContent(), 'Unknown');
+    assert.equal(await page.locator('#pProfile').getAttribute('href'), 'kg.html?id=missing');
+  });
+
+  await t.test('tooltip keyboard open, screen reader description, Escape and touch', async () => {
+    const summary = page.getByLabel('About Total Data Volume');
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.volume-help').getAttribute('open'), '');
+    assert.equal(await page.locator('#volume-description').isVisible(), true);
+    assert.equal(await summary.getAttribute('aria-describedby'), 'volume-description');
+    assert.equal(await page.locator('#volume-description').textContent(), 'Combined file size of the latest registered version of each artifact across all cataloged Knowledge Graphs. Download availability is not guaranteed.');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#volume-description').isVisible(), false);
+    await summary.click();
+    assert.equal(await page.locator('#volume-description').isVisible(), true);
+    await summary.click();
+  });
+
+  await t.test('homepage total zero, absent, invalid, conflicting and duplicate values', async () => {
+    for (const [values, expected] of [
+      [['0'], '0 B'], [[], 'Unavailable'], [['bad'], 'Unavailable'], [['-1'], 'Unavailable'],
+      [['100', '200'], 'Unavailable'], [['0', '100'], 'Unavailable'], [['1000', '1000.00'], '1.0 KB']
+    ]) {
+      totalValues = values;
+      await page.reload();
+      await eventually(page, (expected) => document.querySelector('#statTotalSize').textContent === expected, expected);
+    }
+  });
+
+  await t.test('size sorting, domain navigation, profile links and direct reload', async () => {
+    await page.locator('a[href="catalog.html?sort=size"]').first().click();
+    await eventually(page, () => document.querySelectorAll('.kg-card').length === 9);
+    assert.equal(await page.locator('#sort').inputValue(), 'size');
+    assert.deepEqual((await page.locator('.kg-card strong').allTextContents()).slice(0, 3), ['2.5 GB', '1.0 KB', '0 B']);
+    assert.deepEqual((await page.locator('.kg-card strong').allTextContents()).slice(3), ['Unknown', 'Unknown', 'Unknown', 'Unknown', 'Unknown', 'Unknown']);
+    await page.goto(baseUrl + '/catalog.html?domain=Cross-domain&sort=size');
+    await eventually(page, () => document.querySelectorAll('.kg-card').length === 6);
+    await page.locator('.kg-card').filter({ hasText: 'Normal <KG>' }).getByText('Open profile').click();
+    await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
+    assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+    await eventually(page, () => document.querySelectorAll('#kg-root aside .list-item').length === 5);
+    assert.deepEqual(await page.locator('#kg-root aside .value').allTextContents(), ['1.0 KB', '0 B', 'Unknown', 'Unknown', 'Unknown']);
+    await page.reload();
+    await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
+    assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+  });
+
+  await t.test('profiles retain unrelated metadata with unknown sizes; unknown ID', async () => {
+    for (const [id, expected] of [['zero', '0 B'], ['missing', 'Unknown'], ['conflict', 'Unknown'], ['invalid', 'Unknown'], ['no-moss', 'Unknown']]) {
+      await page.goto(baseUrl + '/kg.html?id=' + id);
+      await eventually(page, (id) => document.querySelector('#kg-root h1')?.textContent === id, id);
+      assert.match(await page.locator('.kv').textContent(), new RegExp(expected));
+      assert.match(await page.locator('#kg-root').textContent(), /Metadata remains visible/);
+    }
+    for (const id of ['constructor', 'toString', '__proto__', 'proto', 'does-not-exist']) {
+      await page.goto(baseUrl + '/kg.html?id=' + encodeURIComponent(id));
+      await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Knowledge graph not found');
+      assert.equal(await page.locator('#kg-root .kv').count(), 0, id + ' must not resolve to a profile');
+    }
+    await page.goto(baseUrl + '/kg.html?id=normal');
+    await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
+    assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+  });
+
+  await t.test('related KG queries and results respect each selected domain', async () => {
+    for (const [id, domain, expected] of [
+      ['normal', 'Cross-domain', ['small', 'zero', 'missing', 'conflict', 'invalid']],
+      ['geo-one', 'Geography & Environment', ['geo-two']],
+      ['geo-two', 'Geography & Environment', ['geo-one']]
+    ]) {
+      const previous = relatedResponses.length;
+      await page.goto(baseUrl + '/kg.html?id=' + id);
+      await eventually(page, (count) => document.querySelectorAll('#kg-root aside .list-item').length === count, expected.length);
+      assert.deepEqual(await page.locator('#kg-root aside .name').allTextContents(), expected);
+      const response = relatedResponses[previous];
+      assert.equal(response.domain, domain);
+      assert.ok(response.ids.includes(fixture.base + '/' + id));
+      for (const uri of response.ids) {
+        assert.ok(fixture.moss.some((row) => row.kgDatabusUri.value === uri && row.domain?.value === domain));
+      }
+    }
+  });
+
+  await t.test('endpoint failures preserve metadata and show unavailable or unknown sizes', async () => {
+    failMoss = true;
+    await page.goto(baseUrl);
+    await eventually(page, () => document.querySelector('#statTotalSize').textContent === 'Unavailable');
+    await eventually(page, () => document.querySelector('#statGraphs').textContent === '9');
+    assert.match(await page.locator('#largest-list').textContent(), /No known KG sizes/);
+    await page.goto(baseUrl + '/catalog.html?sort=size');
+    await eventually(page, () => document.querySelectorAll('.kg-card').length === 9);
+    assert.equal((await page.locator('.kg-card strong').allTextContents()).every((text) => text === 'Unknown'), true);
+    await page.goto(baseUrl + '/kg.html?id=normal');
+    await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
+    assert.match(await page.locator('.kv').textContent(), /Unknown/);
+    assert.match(await page.locator('#kg-root').textContent(), /Metadata remains visible/);
+    failDatabus = true;
+    await page.reload();
+    await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Profile unavailable');
+    failMoss = false;
+    await page.reload();
+    await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal');
+    assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+    failDatabus = false;
+  });
+
+  await t.test('desktop and narrow screen layout, navigation and touch tooltip', async () => {
+    for (const width of [1280, 375, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of ['/', '/catalog.html?sort=size', '/kg.html?id=missing']) {
+        await page.goto(baseUrl + path);
+        await eventually(page, () => !document.body.textContent.includes('Loading'));
+        if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/' + width + '-' + (path.includes('kg.html') ? 'profile' : path.includes('catalog.html') ? 'catalog' : 'home') + '.png', fullPage: true });
+        const overflow = await page.evaluate(() => Array.from(document.querySelectorAll('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).map((el) => el.tagName + '.' + el.className).slice(0, 12));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, path + ' at ' + width + ': ' + overflow.join(', '));
+        const navLink = path.includes('catalog.html') ? page.locator('.brand') : page.locator('footer a[href="catalog.html"]');
+        assert.equal(await navLink.isVisible(), true, 'Navigation link on ' + path + ' at ' + width);
+        await navLink.click();
+        await page.waitForURL(baseUrl + (path.includes('catalog.html') ? '/index.html' : '/catalog.html'));
+      }
+    }
+    const touch = await browser.newContext({ viewport: { width: 375, height: 900 }, hasTouch: true, isMobile: true });
+    await touch.route('**/*', (route) => route.fulfill({ status: 200, body: '' }));
+    // Check native touch interaction without scripts or endpoint requests.
+    const touchPage = await touch.newPage();
+    await touchPage.setContent(fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<script[\s\S]*?<\/script>/g, ''));
+    await touchPage.addStyleTag({ content: fs.readFileSync(path.join(root, 'assets/css/styles.css'), 'utf8') });
+    await touchPage.getByLabel('About Total Data Volume').tap();
+    assert.equal(await touchPage.locator('#volume-description').isVisible(), true);
+    const box = await touchPage.locator('#volume-description').boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 375);
+    await touch.close();
+  });
+  assert.deepEqual(errors, [], 'No browser JavaScript exceptions');
+  assert.equal(queries.some(({ query }) => /SUM\(\?size\)/.test(query)), false);
+});

@@ -713,6 +713,10 @@ h1 {
   gap: 1rem;
 }
 
+.kg-grid > * {
+  min-width: 0;
+}
+
 .detail {
   padding: 1rem;
 }
@@ -1132,4 +1136,33 @@ body[data-page="about"] .detail h2 {
 .kg-card,
 .list-item {
   animation: riseIn 320ms ease;
+}
+
+/* Native disclosure keeps the volume explanation available by keyboard and touch. */
+.volume-label {
+  position: relative;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  color: var(--text-soft);
+  font-size: 0.82rem;
+}
+
+.volume-help { display: inline-block; }
+.volume-help summary { cursor: pointer; list-style: none; padding: 0.2rem; }
+.volume-help summary::-webkit-details-marker { display: none; }
+.volume-help summary:focus-visible { outline: 2px solid var(--dbp-blue); border-radius: 3px; }
+.volume-help [role="tooltip"] {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  bottom: 100%;
+  width: min(18rem, 70vw);
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
