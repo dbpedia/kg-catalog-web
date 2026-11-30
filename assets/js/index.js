@@ -7,21 +7,12 @@ PREFIX foaf: <http://xmlns.com/foaf/0.1/>
 PREFIX dcterms: <http://purl.org/dc/terms/>
 
 select ?kgDatabusUri ?size ?homepage ?domain where {
-  ?kgDatabusUri a databus:Group ;
-    dcat:byteSize ?size ;
-    foaf:homepage ?homepage ;
-    dcterms:subject ?domain .
+  ?kgDatabusUri a databus:Group .
+  FILTER(STRSTARTS(STR(?kgDatabusUri), "https://databus.dbpedia.org/knowledge-graph-catalog/"))
+  OPTIONAL { ?kgDatabusUri dcat:byteSize ?size . }
+  OPTIONAL { ?kgDatabusUri foaf:homepage ?homepage . }
+  OPTIONAL { ?kgDatabusUri dcterms:subject ?domain . }
 }`;
-
-  const SPARQL_LARGEST_QUERY = `PREFIX databus: <https://dataid.dbpedia.org/databus#>
-PREFIX dcat: <http://www.w3.org/ns/dcat#>
-
-SELECT ?kg ?size WHERE {
-  ?kg a databus:Group ;
-      dcat:byteSize ?size .
-}
-ORDER BY DESC(xsd:integer(?size))
-LIMIT 10`;
 
   const SPARQL_LATEST_QUERY = `PREFIX dcat: <http://www.w3.org/ns/dcat#>
 PREFIX databus: <https://dataid.dbpedia.org/databus#>
@@ -67,24 +58,9 @@ WHERE {
     FILTER(?modified >= NOW() - "P30D"^^xsd:dayTimeDuration)
 }`;
 
-  const SPARQL_TOTAL_SIZE_QUERY = `PREFIX databus: <https://dataid.dbpedia.org/databus#>
-PREFIX dcat: <http://www.w3.org/ns/dcat#>
-
-SELECT (SUM(?size) AS ?totalBytes)
-WHERE {
-  {
-    SELECT DISTINCT ?distribution ?size
-    WHERE {
-      ?group databus:account <https://databus.dbpedia.org/knowledge-graph-catalog> .
-
-      ?artifact databus:group ?group .
-
-      ?artifactVersion databus:artifact ?artifact ;
-                       dcat:distribution ?distribution .
-
-      ?distribution dcat:byteSize ?size .
-    }
-  }
+  const SPARQL_TOTAL_SIZE_QUERY = `PREFIX dcat: <http://www.w3.org/ns/dcat#>
+SELECT ?totalBytes WHERE {
+  <https://databus.dbpedia.org/knowledge-graph-catalog> dcat:byteSize ?totalBytes .
 }`;
 
   const SPARQL_METADATA_QUERY = `PREFIX dcat: <http://www.w3.org/ns/dcat#>
@@ -127,6 +103,12 @@ ORDER BY DESC(?lastModified)`;
     { id: "en-dbpedia-kg", name: "English DBpedia KG", addedAt: "2026-09-10T08:30:00Z" }
   ];
 
+  function escapeHtml(value) {
+    return String(value || "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+  }
+
   function extractLastSegment(value) {
     const text = String(value || "").replace(/\/+$/, "");
     const hashIndex = text.lastIndexOf("#");
@@ -149,11 +131,6 @@ ORDER BY DESC(?lastModified)`;
     return labelizeId(segment);
   }
 
-  function parseSizeBytes(value) {
-    const size = Number(value);
-    return Number.isFinite(size) ? size : 0;
-  }
-
   function extractKgId(uri) {
     return extractLastSegment(uri);
   }
@@ -171,15 +148,15 @@ ORDER BY DESC(?lastModified)`;
     rows.forEach((row) => {
       const kgDatabusUri = row.kgDatabusUri?.value || "";
       const id = extractKgId(kgDatabusUri);
-      if (!id) return;
+      if (!id || !KGUtils.isIndividualKg(kgDatabusUri)) return;
 
-      const domain = labelizeDomain(row.domain?.value || "");
+      const domain = labelizeDomain(row.domain?.value || "") || "Domain not specified";
       const existing = grouped.get(id) || {
         id,
         name: labelizeId(id),
         domain,
         homepage: row.homepage?.value || "",
-        sizeBytes: parseSizeBytes(row.size?.value),
+        sizeBytes: null,
         description: "",
         lastUpdated: "",
         license: "",
@@ -193,10 +170,9 @@ ORDER BY DESC(?lastModified)`;
 
       if (!grouped.has(id)) {
         grouped.set(id, existing);
-        return;
       }
 
-      existing.sizeBytes = Math.max(existing.sizeBytes, parseSizeBytes(row.size?.value));
+      KGUtils.addSizeValue(existing, row.size?.value);
       if (!existing.homepage && row.homepage?.value) existing.homepage = row.homepage.value;
       if (!existing.sourceDomainUri && row.domain?.value) existing.sourceDomainUri = row.domain.value;
       if (!existing.domains.includes(domain)) existing.domains.push(domain);
@@ -232,42 +208,6 @@ ORDER BY DESC(?lastModified)`;
     }
   }
 
-  async function loadLargestCatalogData() {
-    try {
-      const url = new URL(SPARQL_ENDPOINT);
-      url.searchParams.set("query", SPARQL_LARGEST_QUERY);
-      url.searchParams.set("format", "json");
-
-      const response = await fetch(url.toString(), {
-        method: "GET",
-        headers: {
-          Accept: "application/sparql-results+json"
-        }
-      });
-
-      if (!response.ok) throw new Error("SPARQL request failed: " + response.status);
-      const payload = await response.json();
-      const rows = payload?.results?.bindings || [];
-
-      return rows
-        .map((row) => {
-          const groupUri = row.kg?.value || "";
-          const id = extractKgId(groupUri);
-          if (!id) return null;
-
-          return {
-            id,
-            sizeBytes: parseSizeBytes(row.size?.value),
-            groupUri
-          };
-        })
-        .filter(Boolean);
-    } catch (error) {
-      console.error("Could not load largest KG rankings from Moss:", error);
-      return [];
-    }
-  }
-
   async function loadLatestCatalogData() {
     try {
       const url = new URL(SPARQL_DATABUS_ENDPOINT);
@@ -289,7 +229,7 @@ ORDER BY DESC(?lastModified)`;
         .map((row) => {
           const groupUri = row.kg?.value || "";
           const id = extractKgId(groupUri);
-          if (!id) return null;
+          if (!id || !KGUtils.isIndividualKg(groupUri)) return null;
 
           return {
             id,
@@ -329,7 +269,7 @@ ORDER BY DESC(?lastModified)`;
         .map((row) => {
           const groupUri = row.kg?.value || "";
           const id = extractKgId(groupUri);
-          if (!id) return null;
+          if (!id || !KGUtils.isIndividualKg(groupUri)) return null;
 
           return {
             id,
@@ -361,16 +301,16 @@ ORDER BY DESC(?lastModified)`;
       if (!response.ok) throw new Error("SPARQL request failed: " + response.status);
       const payload = await response.json();
       const row = payload?.results?.bindings?.[0];
-      return parseSizeBytes(row?.updatedKGs?.value);
+      return KGUtils.parseSizeBytes(row?.updatedKGs?.value);
     } catch (error) {
       console.error("Could not load 30-day KG update count from Databus:", error);
       return 0;
     }
   }
 
-  async function loadTotalPublishedBytes() {
+  async function loadCatalogBytes() {
     try {
-      const url = new URL(SPARQL_DATABUS_ENDPOINT);
+      const url = new URL(SPARQL_ENDPOINT);
       url.searchParams.set("query", SPARQL_TOTAL_SIZE_QUERY);
       url.searchParams.set("format", "json");
 
@@ -383,11 +323,10 @@ ORDER BY DESC(?lastModified)`;
 
       if (!response.ok) throw new Error("SPARQL request failed: " + response.status);
       const payload = await response.json();
-      const row = payload?.results?.bindings?.[0];
-      return parseSizeBytes(row?.totalBytes?.value);
+      return KGUtils.resolveSizeValues((payload?.results?.bindings || []).map((row) => row.totalBytes?.value));
     } catch (error) {
-      console.error("Could not load total published KG Catalog data size from Databus:", error);
-      return 0;
+      console.error("Could not load total KG Catalog data volume from MOSS:", error);
+      return null;
     }
   }
 
@@ -411,7 +350,7 @@ ORDER BY DESC(?lastModified)`;
       return rows.reduce((acc, row) => {
         const kgUri = row.kg?.value || "";
         const id = extractKgId(kgUri);
-        if (!id) return acc;
+        if (!id || !KGUtils.isIndividualKg(kgUri)) return acc;
 
         acc[id] = {
           name: row.kgTitle?.value || labelizeId(id),
@@ -425,62 +364,6 @@ ORDER BY DESC(?lastModified)`;
       console.error("Could not load KG metadata from Databus:", error);
       return {};
     }
-  }
-
-  function createTotalSizeCounter() {
-    const statTotalSize = document.getElementById("statTotalSize");
-    if (!statTotalSize) return null;
-
-    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) {
-      return {
-        setTarget(totalPublishedBytes) {
-          statTotalSize.textContent = KGUtils.formatBytes(totalPublishedBytes || 0);
-        }
-      };
-    }
-
-    let current = 0;
-    let start = 0;
-    const estimatedTotalBytes = 1.2 * 1000 * 1000 * 1000 * 1000;
-    let target = estimatedTotalBytes;
-    let duration = 4500;
-    let startedAt = performance.now();
-    let frameId = null;
-
-    function tick(now) {
-      if (start === null || target === null) return;
-
-      const progress = Math.min((now - startedAt) / duration, 1);
-      const eased = progress * progress;
-      current = start + (target - start) * eased;
-      statTotalSize.textContent = KGUtils.formatBytes(current);
-
-      if (progress < 1) {
-        frameId = window.requestAnimationFrame(tick);
-      } else {
-        statTotalSize.textContent = KGUtils.formatBytes(target);
-      }
-    }
-
-    statTotalSize.textContent = KGUtils.formatBytes(current);
-    frameId = window.requestAnimationFrame(tick);
-
-    return {
-      setTarget(totalPublishedBytes) {
-        const nextTarget = Number(totalPublishedBytes || 0);
-        if (!Number.isFinite(nextTarget) || nextTarget <= 1) {
-          statTotalSize.textContent = KGUtils.formatBytes(nextTarget);
-          return;
-        }
-
-        target = nextTarget;
-        if (performance.now() - startedAt >= duration) {
-          current = target;
-          statTotalSize.textContent = KGUtils.formatBytes(target);
-        }
-      }
-    };
   }
 
   function renderStats(data, updatedCount) {
@@ -502,9 +385,9 @@ ORDER BY DESC(?lastModified)`;
 
   function renderLargest(data) {
     const root = document.getElementById("largest-list");
-    const sorted = data.slice().sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0)).slice(0, 10);
+    const sorted = data.filter((item) => item.sizeBytes !== null).sort(KGUtils.compareSizes).slice(0, 10);
     if (!sorted.length) {
-      root.innerHTML = '<li class="list-item"><div class="meta">No KG data returned from Databus.</div></li>';
+      root.innerHTML = '<li class="list-item"><div class="meta">No known KG sizes are available.</div></li>';
       return;
     }
     root.innerHTML = sorted
@@ -517,12 +400,12 @@ ORDER BY DESC(?lastModified)`;
           '<div><a class="name" href="kg.html?id=' +
           encodeURIComponent(item.id) +
           '">' +
-          item.name +
+          escapeHtml(item.name) +
           '</a><div class="meta">' +
-          (item.domainLabel || item.domain || "Unknown domain") +
+          escapeHtml(item.domainLabel || item.domain || "Unknown domain") +
           "</div></div>" +
           '<div class="value">' +
-          KGUtils.formatBytes(item.sizeBytes || 0) +
+          KGUtils.formatBytes(item.sizeBytes) +
           "</div>" +
           "</li>"
         );
@@ -548,9 +431,9 @@ ORDER BY DESC(?lastModified)`;
           '<div><a class="name" href="kg.html?id=' +
           encodeURIComponent(item.id) +
           '">' +
-          item.name +
+          escapeHtml(item.name) +
           '</a><div class="meta">' +
-          (item.domainLabel || item.domain || "Unknown domain") +
+          escapeHtml(item.domainLabel || item.domain || "Unknown domain") +
           "</div></div>" +
           '<div class="value">' +
           KGUtils.formatRelative(item.lastUpdated) +
@@ -579,7 +462,7 @@ ORDER BY DESC(?lastModified)`;
       .map((item) => (
         '<li class="new-arrival-item">' +
         '<a href="kg.html?id=' + encodeURIComponent(item.id) + '">' +
-        '<span class="new-arrival-name">' + item.name + '</span>' +
+        '<span class="new-arrival-name">' + escapeHtml(item.name) + '</span>' +
         '<span class="new-arrival-date">Added ' + KGUtils.formatRelative(item.addedAt) + '</span>' +
         '</a>' +
         '</li>'
@@ -741,16 +624,16 @@ ORDER BY DESC(?lastModified)`;
       .on("mouseenter", function (e, d) {
         window.d3.select(e.currentTarget).attr("stroke", d.children ? KGUtils.colorForDomain(d.data.name) : "#1a2333");
         if (d.children) {
-          tooltip.innerHTML = "<b>" + d.data.name + "</b>" + d.children.length + " graphs";
+          tooltip.innerHTML = "<b>" + escapeHtml(d.data.name) + "</b>" + d.children.length + " graphs";
         } else {
           tooltip.innerHTML =
             "<b>" +
-            d.data.name +
+            escapeHtml(d.data.name) +
             "</b>" +
-            d.data.domain +
+            escapeHtml(d.data.domain) +
             " · " +
-            KGUtils.formatBytes(d.data.sizeBytes || 0) +
-            " dump size";
+            KGUtils.formatBytes(d.data.sizeBytes) +
+            " KG size";
         }
         tooltip.style.opacity = 1;
         moveTip(e);
@@ -836,7 +719,7 @@ ORDER BY DESC(?lastModified)`;
 
       document.getElementById("pName").textContent = kg.name;
       document.getElementById("pDesc").textContent = firstSentence(kg.description) || "Description not provided in the Databus query.";
-      document.getElementById("pTriples").textContent = KGUtils.formatBytes(kg.sizeBytes || 0);
+      document.getElementById("pTriples").textContent = KGUtils.formatBytes(kg.sizeBytes);
       document.getElementById("pUpdated").textContent = KGUtils.formatDateTime(kg.lastUpdated);
 
       const licenseEl = document.getElementById("pLicense");
@@ -879,24 +762,29 @@ ORDER BY DESC(?lastModified)`;
   }
 
   document.addEventListener("DOMContentLoaded", async function () {
-    const totalSizeCounter = createTotalSizeCounter();
-    const totalSizePromise = loadTotalPublishedBytes();
+    const totalSize = document.getElementById("statTotalSize");
+    totalSize.textContent = "Loading…";
+    const totalSizePromise = loadCatalogBytes();
     const recentlyAddedPromise = USE_HARDCODED_RECENTLY_ADDED
       ? Promise.resolve(HARDCODED_RECENTLY_ADDED)
       : loadRecentlyAddedCatalogData();
 
-    totalSizePromise.then((totalPublishedBytes) => {
-      if (totalSizeCounter) totalSizeCounter.setTarget(totalPublishedBytes);
+    totalSizePromise.then((bytes) => {
+      totalSize.textContent = bytes === null ? "Unavailable" : KGUtils.formatBytes(bytes);
     });
 
-    const [data, largestData, latestData, recentlyAddedData, updatedCount, metadataById] = await Promise.all([
+    const [data, latestData, recentlyAddedData, updatedCount, metadataById] = await Promise.all([
       loadCatalogData(),
-      loadLargestCatalogData(),
       loadLatestCatalogData(),
       recentlyAddedPromise,
       loadUpdatedKGCount(),
       loadKgMetadataMap()
     ]);
+    // Keep Databus metadata visible when MOSS has no entry or is unavailable.
+    const knownIds = new Set(data.map((item) => item.id));
+    Object.keys(metadataById).forEach((id) => {
+      if (!knownIds.has(id)) data.push({ id, sizeBytes: null, domain: "Domain not specified" });
+    });
     const enrichedCatalogData = data.map((item) => {
       const metadata = metadataById[item.id] || {};
       return {
@@ -916,21 +804,6 @@ ORDER BY DESC(?lastModified)`;
       }
       return acc;
     }, {});
-    const catalogById = enrichedCatalogData.reduce((acc, item) => {
-      if (!acc[item.id]) {
-        acc[item.id] = item;
-      }
-      return acc;
-    }, {});
-    const enrichedLargestData = largestData.map((item) => {
-      const catalogItem = catalogById[item.id] || {};
-      return {
-        ...item,
-        name: catalogItem.name || item.name || labelizeId(item.id),
-        domain: catalogItem.domain || item.domain || "",
-        domainLabel: catalogItem.domainLabel || item.domainLabel || catalogItem.domain || item.domain || ""
-      };
-    });
     const enrichedLatestData = latestData.map((item) => {
       const mossDomain = domainById[item.id] || {};
       return {
@@ -940,7 +813,7 @@ ORDER BY DESC(?lastModified)`;
       };
     });
     renderStats(enrichedCatalogData, updatedCount);
-    renderLargest(enrichedLargestData.length ? enrichedLargestData : enrichedCatalogData);
+    renderLargest(enrichedCatalogData);
     renderLatest(enrichedLatestData);
     renderRecentlyAdded(recentlyAddedData);
     renderViz(enrichedCatalogData);

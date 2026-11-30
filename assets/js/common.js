@@ -78,8 +78,45 @@
     return String(n);
   }
 
+  const CATALOG_URI = "https://databus.dbpedia.org/knowledge-graph-catalog";
+  const SIZE_DESCRIPTION = "Combined file size of the latest registered version of each artifact. Download availability is not guaranteed.";
+
+  function isIndividualKg(uri) {
+    return typeof uri === "string" && uri.startsWith(CATALOG_URI + "/") &&
+      /^[^/?#]+$/.test(uri.slice(CATALOG_URI.length + 1));
+  }
+
+  function parseSizeBytes(value) {
+    if (typeof value !== "string" || !/^\+?\d+(?:\.0+)?$/.test(value.trim())) return null;
+    const size = Number(value);
+    return Number.isSafeInteger(size) && size >= 0 ? size : null;
+  }
+
+  // Resolve all RDF values, including duplicates caused by other metadata joins.
+  // Missing OPTIONAL bindings are not measurements; invalid/conflicting values
+  // make the size unknown rather than selecting an arbitrary maximum.
+  function resolveSizeValues(values) {
+    const present = values.filter((value) => value !== undefined && value !== null);
+    if (!present.length) return null;
+    const sizes = present.map(parseSizeBytes);
+    return sizes.every((size) => size !== null && size === sizes[0]) ? sizes[0] : null;
+  }
+
+  function addSizeValue(item, value) {
+    if (!item.sizeValues) item.sizeValues = [];
+    item.sizeValues.push(value);
+    item.sizeBytes = resolveSizeValues(item.sizeValues);
+  }
+
+  function compareSizes(a, b) {
+    if (a.sizeBytes === null) return b.sizeBytes === null ? 0 : 1;
+    if (b.sizeBytes === null) return -1;
+    return b.sizeBytes - a.sizeBytes;
+  }
+
   function formatBytes(bytes) {
-    const b = Number(bytes || 0);
+    if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return "Unknown";
+    const b = bytes;
     const KB = 1000;
     const MB = KB * 1000;
     const GB = MB * 1000;
@@ -205,6 +242,13 @@
   }
 
   window.KGUtils = {
+    CATALOG_URI,
+    SIZE_DESCRIPTION,
+    isIndividualKg,
+    parseSizeBytes,
+    resolveSizeValues,
+    addSizeValue,
+    compareSizes,
     DOMAIN_COLORS,
     getData,
     formatNumber,
@@ -220,5 +264,13 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     setActiveNav();
+    document.querySelectorAll(".volume-help").forEach((help) => {
+      help.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          help.open = false;
+          help.querySelector("summary").focus();
+        }
+      });
+    });
   });
 })();

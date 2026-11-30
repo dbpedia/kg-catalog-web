@@ -54,9 +54,10 @@ PREFIX foaf: <http://xmlns.com/foaf/0.1/>
 PREFIX dcterms: <http://purl.org/dc/terms/>
 
 select ?kgDatabusUri ?size ?domain where {
-  ?kgDatabusUri a databus:Group ;
-    dcat:byteSize ?size ;
-    dcterms:subject ?domain .
+  ?kgDatabusUri a databus:Group .
+  FILTER(STRSTARTS(STR(?kgDatabusUri), "https://databus.dbpedia.org/knowledge-graph-catalog/"))
+  OPTIONAL { ?kgDatabusUri dcat:byteSize ?size . }
+  OPTIONAL { ?kgDatabusUri dcterms:subject ?domain . }
 }`;
 
   function e(text) {
@@ -91,11 +92,6 @@ select ?kgDatabusUri ?size ?domain where {
     return DOMAINS.includes(label) ? label : label;
   }
 
-  function parseSizeBytes(value) {
-    const size = Number(value);
-    return Number.isFinite(size) ? size : 0;
-  }
-
   function getFilters() {
     return {
       domain: document.getElementById("domain").value,
@@ -111,7 +107,7 @@ select ?kgDatabusUri ?size ?domain where {
     }
 
     if (filters.sort === "size") {
-      list.sort((a, b) => b.sizeBytes - a.sizeBytes);
+      list.sort(KGUtils.compareSizes);
     } else if (filters.sort === "recent") {
       list.sort((a, b) => KGUtils.daysSince(a.lastUpdated) - KGUtils.daysSince(b.lastUpdated));
     } else if (filters.sort === "added") {
@@ -152,7 +148,7 @@ select ?kgDatabusUri ?size ?domain where {
           "<h3>" +
           e(item.name) +
           "</h3>" +
-          "<p>Latest dump size: <strong>" +
+          '<p title="' + e(KGUtils.SIZE_DESCRIPTION) + '">KG size: <strong>' +
           e(KGUtils.formatBytes(item.sizeBytes)) +
           "</strong></p>" +
           '<p class="meta">Updated ' +
@@ -203,16 +199,15 @@ select ?kgDatabusUri ?size ?domain where {
         const kgUri = row.kgDatabusUri && row.kgDatabusUri.value ? row.kgDatabusUri.value : "";
         const id = extractLastSegment(kgUri);
         const domain = labelizeDomain(row.domain && row.domain.value ? row.domain.value : "");
-        const sizeBytes = parseSizeBytes(row.size && row.size.value ? row.size.value : "");
-        if (!id) return acc;
+        if (!id || !KGUtils.isIndividualKg(kgUri)) return acc;
         if (!acc[id]) {
           acc[id] = {
             domains: [],
-            sizeBytes: 0
+            sizeBytes: null
           };
         }
         if (domain && !acc[id].domains.includes(domain)) acc[id].domains.push(domain);
-        acc[id].sizeBytes = Math.max(acc[id].sizeBytes, sizeBytes);
+        KGUtils.addSizeValue(acc[id], row.size?.value);
         return acc;
       }, {});
     } catch (error) {
@@ -232,9 +227,9 @@ select ?kgDatabusUri ?size ?domain where {
         .map((row) => {
           const kgUri = row.kg && row.kg.value ? row.kg.value : "";
           const id = extractLastSegment(kgUri);
-          if (!id) return null;
+          if (!id || !KGUtils.isIndividualKg(kgUri)) return null;
 
-          const mossMetadata = mossMetadataById[id] || { domains: [], sizeBytes: 0 };
+          const mossMetadata = mossMetadataById[id] || { domains: [], sizeBytes: null };
           const domains = mossMetadata.domains || [];
           return {
             id,
@@ -242,7 +237,7 @@ select ?kgDatabusUri ?size ?domain where {
             lastUpdated: row.lastModified && row.lastModified.value ? row.lastModified.value : "",
             addedAt: row.addedAt && row.addedAt.value ? row.addedAt.value : "",
             license: row.license && row.license.value ? row.license.value : "",
-            sizeBytes: mossMetadata.sizeBytes || 0,
+            sizeBytes: mossMetadata.sizeBytes,
             kgUri,
             domains,
             domain: domains[0] || "",
