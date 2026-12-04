@@ -385,16 +385,27 @@ ORDER BY DESC(?lastModified)`;
 
   function downloadCountMarkup(item) {
     const uri = item.kgDatabusUri || item.groupUri || KGUtils.CATALOG_URI + "/" + encodeURIComponent(item.id);
-    return '<span class="meta" data-download-kg="' + escapeHtml(uri) + '">' +
-      'Databus file download requests: <span>Loading…</span></span>';
+    return '<span class="download-count" role="group" tabindex="0" aria-label="Databus file download requests" ' +
+      'aria-describedby="download-tooltip" data-download-kg="' + escapeHtml(uri) + '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"></path></svg>' +
+      '<span>Loading…</span></span>';
+  }
+
+  function metadataMarkup(item, values) {
+    const fields = values.map((value) => "<span>" + escapeHtml(value) + "</span>");
+    fields.push(downloadCountMarkup(item));
+    return '<span class="meta kg-list-meta">' + fields.map((field, index) =>
+      '<span class="kg-list-meta-item">' + (index ? '<span aria-hidden="true">·</span>' : "") + field + "</span>"
+    ).join("") + "</span>";
   }
 
   async function renderDownloadCounts() {
-    const labels = document.querySelectorAll("[data-download-kg]");
-    const counts = await KGUtils.loadDownloadCounts(Array.from(labels, (label) => label.dataset.downloadKg));
-    labels.forEach((label) => {
-      const count = counts.get(label.dataset.downloadKg)?.total;
-      label.firstElementChild.textContent = count === undefined ? "Unavailable" : KGUtils.formatNumber(count);
+    const indicators = document.querySelectorAll("[data-download-kg]");
+    const counts = await KGUtils.loadDownloadCounts(Array.from(indicators, (indicator) => indicator.dataset.downloadKg));
+    indicators.forEach((indicator) => {
+      const count = counts.get(indicator.dataset.downloadKg)?.total;
+      indicator.querySelector("span").textContent = count === undefined ? "Unavailable" : KGUtils.formatNumber(count);
     });
   }
 
@@ -416,11 +427,8 @@ ORDER BY DESC(?lastModified)`;
           encodeURIComponent(item.id) +
           '">' +
           escapeHtml(item.name) +
-          '</a><div class="meta">' +
-          escapeHtml(item.domainLabel || item.domain || "Unknown domain") +
-          "</div>" + downloadCountMarkup(item) + "</div>" +
-          '<div class="value">' +
-          KGUtils.formatBytes(item.sizeBytes) +
+          "</a>" +
+          metadataMarkup(item, [item.domainLabel || item.domain || "Unknown domain", KGUtils.formatBytes(item.sizeBytes)]) +
           "</div>" +
           "</li>"
         );
@@ -447,11 +455,8 @@ ORDER BY DESC(?lastModified)`;
           encodeURIComponent(item.id) +
           '">' +
           escapeHtml(item.name) +
-          '</a><div class="meta">' +
-          escapeHtml(item.domainLabel || item.domain || "Unknown domain") +
-          "</div>" + downloadCountMarkup(item) + "</div>" +
-          '<div class="value">' +
-          KGUtils.formatRelative(item.lastUpdated) +
+          "</a>" +
+          metadataMarkup(item, [item.domainLabel || item.domain || "Unknown domain", "Updated " + KGUtils.formatRelative(item.lastUpdated)]) +
           "</div>" +
           "</li>"
         );
@@ -476,11 +481,9 @@ ORDER BY DESC(?lastModified)`;
     root.innerHTML = sorted
       .map((item) => (
         '<li class="new-arrival-item">' +
-        '<a href="kg.html?id=' + encodeURIComponent(item.id) + '">' +
-        '<span class="new-arrival-name">' + escapeHtml(item.name) + '</span>' +
-        '<span class="new-arrival-date">Added ' + KGUtils.formatRelative(item.addedAt) + '</span>' +
-        downloadCountMarkup(item) +
-        '</a>' +
+        '<a class="new-arrival-name" href="kg.html?id=' + encodeURIComponent(item.id) + '">' +
+        escapeHtml(item.name) + '</a>' +
+        metadataMarkup(item, ["Added " + KGUtils.formatRelative(item.addedAt)]) +
         '</li>'
       ))
       .join("");

@@ -412,7 +412,8 @@ ORDER BY DESC(?lastModified)`;
       '<div title="' + e(KGUtils.SIZE_DESCRIPTION) + '">KG size</div><div>' +
       e(KGUtils.formatBytes(item.sizeBytes)) +
       "</div>" +
-      '<div>Databus file download requests</div><div id="profile-download-count" aria-live="polite">Loading…</div>' +
+      '<div><span role="group" aria-label="Total file downloads" tabindex="0" aria-describedby="download-tooltip">Total file downloads:</span></div>' +
+      '<div id="profile-download-count" aria-live="polite">Loading…</div>' +
       "<div>Last update</div><div>" +
       lastUpdatedText +
       "</div>" +
@@ -428,11 +429,6 @@ ORDER BY DESC(?lastModified)`;
       e(item.kgDatabusUri || "n/a") +
       "</a></div>" +
       "</div>" +
-      '<details class="meta">' +
-      '<summary>About Databus file download requests</summary>' +
-      '<p>Counts requests redirected by Databus for files across all registered artifacts and versions. ' +
-      'Direct downloads from providers are excluded. A request can be counted even if the transfer does not finish.</p>' +
-      '</details>' +
       "</article>" +
       '<aside class="card detail">' +
       "<h2>Related graphs</h2>" +

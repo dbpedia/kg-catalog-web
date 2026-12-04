@@ -116,7 +116,7 @@ test('fixture browser checks', async (t) => {
     while (!releaseTotal) await new Promise((resolve) => setTimeout(resolve, 10));
     releaseTotal(); delayTotal = false;
     await eventually(page, () => document.querySelector('#statTotalSize').textContent === '2.5 GB');
-    assert.deepEqual(await page.locator('#largest-list .value').allTextContents(), ['2.5 GB', '1.0 KB', '0 B']);
+    assert.deepEqual(await page.locator('#largest-list .kg-list-meta-item:nth-child(2) > :last-child').allTextContents(), ['2.5 GB', '1.0 KB', '0 B']);
     assert.deepEqual(await page.locator('#largest-list a').allTextContents(), ['Normal <KG>', 'small', 'zero']);
     assert.equal(await page.locator('#graph circle').evaluateAll((nodes) => nodes.filter((node) => node.__data__.depth === 2).length), 9);
     const missing = page.locator('#graph circle');
@@ -136,6 +136,12 @@ test('fixture browser checks', async (t) => {
     const value = (list, id) => page.locator('#' + list + ' [data-download-kg="' + fixture.base + '/' + id + '"] > span');
     await page.locator(normal).first().waitFor();
     assert.deepEqual(await page.locator(normal).allTextContents(), ['Loading…', 'Loading…']);
+    for (const list of ['recently-added-list', 'largest-list', 'latest-list']) {
+      const indicators = page.locator('#' + list + ' [data-download-kg]');
+      assert.ok(await indicators.count());
+      assert.equal(await page.locator('#' + list).getByRole('group', { name: 'Databus file download requests' }).count(), await indicators.count());
+      assert.ok((await indicators.allTextContents()).every((text) => text === 'Loading…'));
+    }
     while (!releaseDownloads) await new Promise((resolve) => setTimeout(resolve, 10));
     releaseDownloads();
     delayDownloads = false;
@@ -144,11 +150,45 @@ test('fixture browser checks', async (t) => {
     assert.equal(await value('recently-added-list', 'orkg').textContent(), '25');
     assert.equal(await value('largest-list', 'zero').textContent(), '0');
     assert.equal(await value('largest-list', 'small').textContent(), 'Unavailable');
+    const updated = await page.evaluate((date) => 'Updated ' + window.KGUtils.formatRelative(date), fixture.databus[0].lastModified.value);
+    for (const [list, id, fields] of [
+      ['largest-list', 'normal', ['Cross-domain', '2.5 GB', '42']],
+      ['latest-list', 'normal', ['Cross-domain', updated, '42']],
+      ['recently-added-list', 'orkg', [/^Added /, '25']]
+    ]) {
+      const metadata = page.locator('#' + list + ' .kg-list-meta').filter({ has: page.locator('[data-download-kg$="/' + id + '"]') });
+      const actual = await metadata.locator('.kg-list-meta-item > :last-child').allTextContents();
+      assert.deepEqual(await metadata.locator('.kg-list-meta-item > [aria-hidden="true"]').allTextContents(),
+        Array(fields.length - 1).fill('·'));
+      assert.equal(actual.length, fields.length);
+      fields.forEach((field, i) => {
+        if (field instanceof RegExp) assert.match(actual[i], field);
+        else assert.equal(actual[i], field);
+      });
+      assert.ok(await metadata.evaluate((row) => {
+        const name = row.previousElementSibling.getBoundingClientRect();
+        const bounds = row.getBoundingClientRect();
+        const color = getComputedStyle(row).color;
+        const icon = row.querySelector('svg');
+        return Math.abs(bounds.left - name.left) < 1 && bounds.top >= name.top &&
+          [...row.children].every((field) => getComputedStyle(field).color === color) &&
+          getComputedStyle(icon.querySelector('path')).stroke === color;
+      }), 'Metadata sits below the name and uses one text and icon color');
+    }
     const visibleGroups = await page.locator('[data-download-kg]').evaluateAll((nodes) =>
       [...new Set(nodes.map((node) => node.dataset.downloadKg))]);
     assert.deepEqual(downloadBatches.slice(previous), [visibleGroups]);
-    await page.getByText('About Databus file download requests').click();
-    assert.equal(await page.getByText('A request can be counted', { exact: false }).isVisible(), true);
+    assert.equal(await page.getByText('About Databus file download requests').count(), 0);
+    const indicator = page.locator('#recently-added-list').getByRole('group', { name: 'Databus file download requests' }).first();
+    const tooltip = page.getByRole('tooltip').filter({ hasText: 'Counts Databus file redirects' });
+    await indicator.hover();
+    assert.ok(await tooltip.isVisible());
+    await indicator.focus();
+    assert.equal(await indicator.getAttribute('aria-describedby'), 'download-tooltip');
+    assert.ok(await tooltip.isVisible());
+    await page.keyboard.press('Escape');
+    assert.equal(await tooltip.isVisible(), false);
+    assert.ok(await indicator.evaluate((el) => el === document.activeElement));
 
     failDownloads = true;
     await page.reload();
@@ -216,6 +256,7 @@ test('fixture browser checks', async (t) => {
     await row.getByRole('link', {name: 'Normal <KG>'}).click();
     const count = page.locator('#profile-download-count');
     await count.waitFor();
+    assert.equal(await count.evaluate((el) => el.previousElementSibling.textContent), 'Total file downloads:');
     assert.equal(await count.textContent(), 'Loading…');
     while (!releaseDownloads) await new Promise((resolve) => setTimeout(resolve, 10));
     releaseDownloads();
@@ -223,10 +264,11 @@ test('fixture browser checks', async (t) => {
     const expected = total + '\nMost downloaded artifact: Main <artifact> (28 requests)';
     await eventually(page, (text) => document.querySelector('#profile-download-count')?.innerText === text, expected);
     while (!releaseRelated) await new Promise((resolve) => setTimeout(resolve, 10));
-    const summary = page.getByText('About Databus file download requests', { exact: true });
-    await summary.focus();
-    await page.keyboard.press('Enter');
-    const explanation = page.getByText('Direct downloads from providers are excluded.', { exact: false });
+    assert.equal(await page.getByText('About Databus file download requests').count(), 0);
+    const indicator = page.getByRole('group', { name: 'Total file downloads' });
+    await indicator.focus();
+    const explanation = page.getByRole('tooltip').filter({ hasText: 'Counts Databus file redirects' });
+    assert.equal(await indicator.getAttribute('aria-describedby'), 'download-tooltip');
     assert.ok(await explanation.isVisible());
     releaseRelated();
     delayRelated = false;
@@ -234,7 +276,7 @@ test('fixture browser checks', async (t) => {
     assert.equal(await count.innerText(), expected);
     assert.deepEqual(downloadBatches.slice(previous), [[fixture.base + '/normal']]);
     assert.ok(await explanation.isVisible(), 'Updating related graphs must leave the explanation open');
-    assert.ok(await summary.evaluate((el) => el === document.activeElement), 'Keyboard focus must stay on the summary');
+    assert.ok(await indicator.evaluate((el) => el === document.activeElement), 'Keyboard focus must stay on the indicator');
     await page.reload();
     await eventually(page, (text) => document.querySelector('#profile-download-count')?.innerText === text, expected);
     assert.deepEqual(downloadBatches.slice(previous), [[fixture.base + '/normal'], [fixture.base + '/normal']]);

@@ -84,4 +84,53 @@ ORDER BY ?kg DESC(?bucket != ?kg)`;
   }
 
   window.KGUtils.loadDownloadCounts = loadDownloadCounts;
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const tooltip = document.createElement("div");
+    tooltip.id = "download-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.textContent = "Counts Databus file redirects across all registered versions. Direct provider downloads are excluded.";
+    tooltip.hidden = true;
+    document.body.append(tooltip);
+
+    const selector = '[aria-describedby="download-tooltip"]';
+    let active;
+    function show(trigger) {
+      active = trigger;
+      tooltip.hidden = false;
+      const rect = trigger.getBoundingClientRect();
+      const left = Math.min(rect.left, document.documentElement.clientWidth - tooltip.offsetWidth - 8);
+      tooltip.style.left = Math.max(8, left) + "px";
+      const top = rect.top >= tooltip.offsetHeight + 8 ? rect.top - tooltip.offsetHeight : rect.bottom;
+      tooltip.style.top = top + "px";
+    }
+
+    function hide() {
+      tooltip.hidden = true;
+      active = null;
+    }
+
+    document.addEventListener("focusin", (event) => {
+      const trigger = event.target.closest(selector);
+      if (trigger) show(trigger);
+      else if (active) hide();
+    });
+    document.addEventListener("focusout", (event) => {
+      if (active?.contains(event.target)) hide();
+    });
+    document.addEventListener("pointerover", (event) => {
+      const trigger = event.target.closest(selector);
+      if (trigger && !trigger.contains(event.relatedTarget)) show(trigger);
+    });
+    document.addEventListener("pointerout", (event) => {
+      if (!active || active === document.activeElement) return;
+      if ((active.contains(event.target) || tooltip.contains(event.target)) &&
+          !active.contains(event.relatedTarget) && !tooltip.contains(event.relatedTarget)) hide();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && active) hide();
+    });
+    window.addEventListener("scroll", () => { if (active) show(active); }, true);
+    window.addEventListener("resize", () => { if (active) show(active); });
+  });
 })();
