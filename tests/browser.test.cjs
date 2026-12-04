@@ -203,7 +203,7 @@ test('fixture browser checks', async (t) => {
     assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
   });
 
-  await t.test('profile counts agree with the homepage and survive related graphs and reload', async () => {
+  await t.test('profile counts match the homepage and related graphs preserve the open, focused explanation', async () => {
     await page.goto(baseUrl);
     const row = page.locator('#largest-list li').filter({ hasText: 'Normal <KG>' });
     const homeCount = row.locator('[data-download-kg] > span');
@@ -223,13 +223,18 @@ test('fixture browser checks', async (t) => {
     const expected = total + '\nMost downloaded artifact: Main <artifact> (28 requests)';
     await eventually(page, (text) => document.querySelector('#profile-download-count')?.innerText === text, expected);
     while (!releaseRelated) await new Promise((resolve) => setTimeout(resolve, 10));
+    const summary = page.getByText('About Databus file download requests', { exact: true });
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    const explanation = page.getByText('Direct downloads from providers are excluded.', { exact: false });
+    assert.ok(await explanation.isVisible());
     releaseRelated();
     delayRelated = false;
     await eventually(page, () => document.querySelectorAll('#kg-root aside .list-item').length === 5);
     assert.equal(await count.innerText(), expected);
     assert.deepEqual(downloadBatches.slice(previous), [[fixture.base + '/normal']]);
-    await page.getByText('About Databus file download requests').click();
-    assert.equal(await page.getByText('Direct downloads from providers are excluded.', { exact: false }).isVisible(), true);
+    assert.ok(await explanation.isVisible(), 'Updating related graphs must leave the explanation open');
+    assert.ok(await summary.evaluate((el) => el === document.activeElement), 'Keyboard focus must stay on the summary');
     await page.reload();
     await eventually(page, (text) => document.querySelector('#profile-download-count')?.innerText === text, expected);
     assert.deepEqual(downloadBatches.slice(previous), [[fixture.base + '/normal'], [fixture.base + '/normal']]);

@@ -308,8 +308,7 @@ ORDER BY DESC(?lastModified)`;
   }
 
   function renderDownloadStats(counts) {
-    if (counts === undefined) return "Loading…";
-    if (counts === null) return "Unavailable";
+    if (!counts) return "Unavailable";
 
     const total = e(KGUtils.formatNumber(counts.total));
     if (counts.artifacts.size < 2) return total;
@@ -323,13 +322,34 @@ ORDER BY DESC(?lastModified)`;
       e(name) + '</strong> (' + e(KGUtils.formatNumber(leader.total)) + ' requests)</span>';
   }
 
-  function renderKG(item, all) {
-    document.title = item.name + " | KG Catalog";
-    const root = document.getElementById("kg-root");
-    const related = all
+  function renderRelatedGraphs(item, candidates) {
+    document.getElementById("related-graphs").innerHTML = candidates
       .filter((x) => x.domain === item.domain && x.id !== item.id)
       .sort(KGUtils.compareSizes)
-      .slice(0, 7);
+      .slice(0, 7)
+      .map((r) => {
+        return (
+          '<li class="list-item">' +
+          '<div class="rank">•</div>' +
+          '<div><a class="name" href="kg.html?id=' +
+          encodeURIComponent(r.id) +
+          '">' +
+          e(r.name) +
+          '</a><div class="meta">Last updated: ' +
+          e(r.lastUpdated ? KGUtils.formatRelative(r.lastUpdated) : "n/a") +
+          "</div></div>" +
+          '<div class="value">' +
+          e(KGUtils.formatBytes(r.sizeBytes)) +
+          "</div>" +
+          "</li>"
+        );
+      })
+      .join("");
+  }
+
+  function renderKG(item) {
+    document.title = item.name + " | KG Catalog";
+    const root = document.getElementById("kg-root");
 
     const lastUpdatedText = item.lastUpdated
       ? e(KGUtils.formatDateTime(item.lastUpdated)) + " (" + e(KGUtils.formatRelative(item.lastUpdated)) + ")"
@@ -392,9 +412,7 @@ ORDER BY DESC(?lastModified)`;
       '<div title="' + e(KGUtils.SIZE_DESCRIPTION) + '">KG size</div><div>' +
       e(KGUtils.formatBytes(item.sizeBytes)) +
       "</div>" +
-      '<div>Databus file download requests</div><div id="profile-download-count" aria-live="polite">' +
-      renderDownloadStats(item.downloadCounts) +
-      "</div>" +
+      '<div>Databus file download requests</div><div id="profile-download-count" aria-live="polite">Loading…</div>' +
       "<div>Last update</div><div>" +
       lastUpdatedText +
       "</div>" +
@@ -421,27 +439,7 @@ ORDER BY DESC(?lastModified)`;
       '<p class="meta">Same domain: ' +
       e(item.domain) +
       "</p>" +
-      '<ul class="list">' +
-      related
-        .map((r) => {
-          return (
-            '<li class="list-item">' +
-            '<div class="rank">•</div>' +
-            '<div><a class="name" href="kg.html?id=' +
-            encodeURIComponent(r.id) +
-            '">' +
-            e(r.name) +
-            '</a><div class="meta">Last updated: ' +
-            e(r.lastUpdated ? KGUtils.formatRelative(r.lastUpdated) : "n/a") +
-            "</div></div>" +
-            '<div class="value">' +
-            e(KGUtils.formatBytes(r.sizeBytes)) +
-            "</div>" +
-            "</li>"
-          );
-        })
-        .join("") +
-      "</ul>" +
+      '<ul id="related-graphs" class="list"></ul>' +
       '<div style="margin-top:0.7rem;"><a class="btn secondary" href="catalog.html?sort=size">Browse all</a></div>' +
       "</aside>" +
       "</section>";
@@ -621,10 +619,10 @@ ORDER BY DESC(?lastModified)`;
         return;
       }
 
-      renderKG(item, merged);
+      renderKG(item);
+      renderRelatedGraphs(item, merged);
       KGUtils.loadDownloadCounts([item.kgDatabusUri]).then((counts) => {
-        item.downloadCounts = counts.get(item.kgDatabusUri) ?? null;
-        document.getElementById("profile-download-count").innerHTML = renderDownloadStats(item.downloadCounts);
+        document.getElementById("profile-download-count").innerHTML = renderDownloadStats(counts.get(item.kgDatabusUri));
       });
 
       try {
@@ -638,7 +636,7 @@ ORDER BY DESC(?lastModified)`;
             license: metadata.license || relatedItem.license
           };
         });
-        renderKG(item, [item, ...related]);
+        renderRelatedGraphs(item, related);
       } catch (error) {
         console.error("Could not load related KG data:", error);
       }
