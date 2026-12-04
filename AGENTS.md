@@ -21,3 +21,13 @@ This repository (`dbpedia/kg-catalog-web`) serves the catalog on GitHub Pages. B
 - From the repository root run `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/`. There is no build step. The automated test suite under `tests/` includes shared-logic tests and fixture-based browser tests. Follow the Node version, pinned test-tool installation, and test commands in `README.md` under "Local preview and tests".
 - Follow a KG from the homepage through a filtered catalog to its profile. Compare the same metric across pages, reload its direct URL, and try an unknown ID. Check missing size, failed endpoint requests, and narrow-screen navigation. Inspect browser console and network results. Live-data checks require access to both services.
 - GitHub Pages serves `kg-catalog.dbpedia.org`. Preserve the root `CNAME` and relative asset paths. Deployment settings are outside this repository. Verify the configured Pages publishing source and obtain explicit approval before triggering production deployment.
+
+## Issue-driven development workflow
+
+- Start from the user’s idea or problem. Inspect relevant code and documentation, then clarify the intended behavior, acceptance criteria, scope, and affected repositories before implementation.
+- Draft a GitHub issue with context, agreed scope, an implementation checklist, and verification steps. Refine it with the user and create it only after agreement. For an existing issue, review and refine its plan with the user before implementation.
+- Create a descriptive feature branch in each repository requiring changes. Preserve existing uncommitted work. For changes spanning repositories, cross-link the issues and pull requests and identify dependencies.
+- Keep issue checkboxes current as implementation and verification progress. Mark work complete only when supported by the relevant checks; record failures, blockers, and skipped checks.
+- Before pausing, leave a handoff in the issue with completed work, remaining tasks, branch names, verification results, and concrete steps to resume. Include any uncommitted local work.
+- When implementation is ready, run relevant repository checks and prepare linked draft pull requests describing the behavior change, verification results, and remaining limitations.
+- Obtain explicit approval before committing or pushing. Once approved, commit and push the feature branches and open the linked draft pull requests. Never merge, deploy, or publish without explicit approval.
