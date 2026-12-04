@@ -34,17 +34,45 @@ test('fixture browser checks', async (t) => {
   let failDatabus = false;
   let delayTotal = false;
   let releaseTotal;
+  let delayDownloads = false;
+  let releaseDownloads;
+  let failDownloads = false;
+  let delayRelated = false;
+  let releaseRelated;
+  const downloadBatches = [];
   const queries = [];
   const relatedResponses = [];
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/sparql') {
-      const query = url.searchParams.get('query');
+      const query = url.searchParams.get('query') || new URLSearchParams(route.request().postData()).get('query');
       queries.push({ host: url.host, query });
       const isMoss = url.host === 'moss.dev.dbpedia.link';
       if (isMoss ? failMoss : failDatabus) return route.fulfill({ status: 503, body: 'Fixture failure' });
       let rows;
-      if (query.includes('SELECT ?totalBytes')) {
+      if (query.includes('db:downloadCount')) {
+        assert.equal(isMoss, false);
+        const values = query.match(/VALUES \?kg \{ ([^}]+) \}/)[1];
+        const groups = Array.from(values.matchAll(/<([^>]+)>/g), (match) => match[1]);
+        downloadBatches.push(groups);
+        if (delayDownloads) await new Promise((resolve) => { releaseDownloads = resolve; });
+        if (failDownloads) return route.fulfill({ status: 503, body: 'Fixture failure' });
+        rows = [
+          ['normal', '42', [['28', 'Main <artifact>'], ['14']]],
+          ['zero', '0', [['0'], ['0']]],
+          ['geo-one', '8', [['4'], ['4']]],
+          ['invalid', '3', [['3']]],
+          ['orkg', '25', [['25']]]
+        ].flatMap(([id, count, artifacts]) => {
+          const kg = fixture.base + '/' + id;
+          if (!groups.includes(kg)) return [];
+          return [...artifacts.map(([total, title], index) => [kg + '/artifact-' + index, total, title]), [kg, count]].map(([bucket, total, title]) => ({
+            kg: fixture.literal(kg), bucket: fixture.literal(bucket),
+            total: fixture.literal(total), incomplete: fixture.literal('0'),
+            ...(title ? { artifactTitle: fixture.literal(title) } : {})
+          }));
+        });
+      } else if (query.includes('SELECT ?totalBytes')) {
         assert.equal(isMoss, true);
         assert.match(query, /<https:\/\/databus.dbpedia.org\/knowledge-graph-catalog> dcat:byteSize/);
         assert.doesNotMatch(query, /SUM|distribution/);
@@ -63,6 +91,7 @@ test('fixture browser checks', async (t) => {
           const value = JSON.parse(domain[1]);
           rows = rows.filter((row) => row.domain?.value === value);
           relatedResponses.push({ domain: value, ids: rows.map((row) => row.kgDatabusUri.value) });
+          if (delayRelated) await new Promise((resolve) => { releaseRelated = resolve; });
         }
       } else if (query.includes('updatedKGs')) {
         rows = [{ updatedKGs: fixture.literal('2') }];
@@ -97,6 +126,37 @@ test('fixture browser checks', async (t) => {
     await missing.nth(index).dispatchEvent('click');
     assert.equal(await page.locator('#pTriples').textContent(), 'Unknown');
     assert.equal(await page.locator('#pProfile').getAttribute('href'), 'kg.html?id=missing');
+  });
+
+  await t.test('homepage lists share one count request and handle loading, zero and failure', async () => {
+    const previous = downloadBatches.length;
+    delayDownloads = true;
+    await page.reload();
+    const normal = '[data-download-kg="' + fixture.base + '/normal"] > span';
+    const value = (list, id) => page.locator('#' + list + ' [data-download-kg="' + fixture.base + '/' + id + '"] > span');
+    await page.locator(normal).first().waitFor();
+    assert.deepEqual(await page.locator(normal).allTextContents(), ['Loading…', 'Loading…']);
+    while (!releaseDownloads) await new Promise((resolve) => setTimeout(resolve, 10));
+    releaseDownloads();
+    delayDownloads = false;
+    await eventually(page, (selector) => document.querySelector(selector)?.textContent === '42', normal);
+    assert.deepEqual(await page.locator(normal).allTextContents(), ['42', '42']);
+    assert.equal(await value('recently-added-list', 'orkg').textContent(), '25');
+    assert.equal(await value('largest-list', 'zero').textContent(), '0');
+    assert.equal(await value('largest-list', 'small').textContent(), 'Unavailable');
+    const visibleGroups = await page.locator('[data-download-kg]').evaluateAll((nodes) =>
+      [...new Set(nodes.map((node) => node.dataset.downloadKg))]);
+    assert.deepEqual(downloadBatches.slice(previous), [visibleGroups]);
+    await page.getByText('About Databus file download requests').click();
+    assert.equal(await page.getByText('A request can be counted', { exact: false }).isVisible(), true);
+
+    failDownloads = true;
+    await page.reload();
+    await eventually(page, (selector) => document.querySelector(selector)?.textContent === 'Unavailable', normal);
+    assert.deepEqual(await page.locator('#largest-list a').allTextContents(), ['Normal <KG>', 'small', 'zero']);
+    assert.equal(await value('recently-added-list', 'orkg').textContent(), 'Unavailable');
+    assert.deepEqual(await page.locator(normal).allTextContents(), ['Unavailable', 'Unavailable']);
+    failDownloads = false;
   });
 
   await t.test('tooltip keyboard open, screen reader description, Escape and touch', async () => {
@@ -141,6 +201,56 @@ test('fixture browser checks', async (t) => {
     await page.reload();
     await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
     assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+  });
+
+  await t.test('profile counts agree with the homepage and survive related graphs and reload', async () => {
+    await page.goto(baseUrl);
+    const row = page.locator('#largest-list li').filter({ hasText: 'Normal <KG>' });
+    const homeCount = row.locator('[data-download-kg] > span');
+    await eventually(page, () => document.querySelector('#largest-list [data-download-kg$="/normal"] > span')?.textContent === '42');
+    const total = await homeCount.textContent();
+    const previous = downloadBatches.length;
+    delayDownloads = true;
+    releaseDownloads = undefined;
+    delayRelated = true;
+    await row.getByRole('link', {name: 'Normal <KG>'}).click();
+    const count = page.locator('#profile-download-count');
+    await count.waitFor();
+    assert.equal(await count.textContent(), 'Loading…');
+    while (!releaseDownloads) await new Promise((resolve) => setTimeout(resolve, 10));
+    releaseDownloads();
+    delayDownloads = false;
+    const expected = total + '\nMost downloaded artifact: Main <artifact> (28 requests)';
+    await eventually(page, (text) => document.querySelector('#profile-download-count')?.innerText === text, expected);
+    while (!releaseRelated) await new Promise((resolve) => setTimeout(resolve, 10));
+    releaseRelated();
+    delayRelated = false;
+    await eventually(page, () => document.querySelectorAll('#kg-root aside .list-item').length === 5);
+    assert.equal(await count.innerText(), expected);
+    assert.deepEqual(downloadBatches.slice(previous), [[fixture.base + '/normal']]);
+    await page.getByText('About Databus file download requests').click();
+    assert.equal(await page.getByText('Direct downloads from providers are excluded.', { exact: false }).isVisible(), true);
+    await page.reload();
+    await eventually(page, (text) => document.querySelector('#profile-download-count')?.innerText === text, expected);
+    assert.deepEqual(downloadBatches.slice(previous), [[fixture.base + '/normal'], [fixture.base + '/normal']]);
+  });
+
+  await t.test('profile omits the artifact leader on a tie, single artifact, zero or unavailable total', async () => {
+    for (const [id, expected] of [['geo-one', '8'], ['invalid', '3'], ['zero', '0'], ['missing', 'Unavailable']]) {
+      await page.goto(baseUrl + '/kg.html?id=' + id);
+      await eventually(page, (text) => document.querySelector('#profile-download-count')?.textContent === text, expected);
+    }
+    failDownloads = true;
+    await page.goto(baseUrl + '/kg.html?id=normal');
+    await eventually(page, () => document.querySelector('#profile-download-count')?.textContent === 'Unavailable');
+    assert.equal(await page.locator('#kg-root h1').textContent(), 'Normal <KG>');
+    failDownloads = false;
+
+    const previous = downloadBatches.length;
+    await page.goto(baseUrl + '/kg.html?id=does-not-exist');
+    await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Knowledge graph not found');
+    assert.equal(await page.locator('#profile-download-count').count(), 0);
+    assert.equal(downloadBatches.length, previous);
   });
 
   await t.test('profiles retain unrelated metadata with unknown sizes; unknown ID', async () => {

@@ -307,6 +307,22 @@ ORDER BY DESC(?lastModified)`;
       '</strong> was found in the live catalog data.</p><a class="btn primary" href="catalog.html">Go to browse</a></section>';
   }
 
+  function renderDownloadStats(counts) {
+    if (counts === undefined) return "Loading…";
+    if (counts === null) return "Unavailable";
+
+    const total = e(KGUtils.formatNumber(counts.total));
+    if (counts.artifacts.size < 2) return total;
+
+    const [first, second] = [...counts.artifacts].sort((a, b) => b[1].total - a[1].total);
+    const [uri, leader] = first;
+    if (leader.total === 0 || leader.total === second[1].total) return total;
+
+    const name = leader.title || labelizeId(extractLastSegment(uri)) || uri;
+    return total + '<br><span class="meta">Most downloaded artifact: <strong>' +
+      e(name) + '</strong> (' + e(KGUtils.formatNumber(leader.total)) + ' requests)</span>';
+  }
+
   function renderKG(item, all) {
     document.title = item.name + " | KG Catalog";
     const root = document.getElementById("kg-root");
@@ -376,6 +392,9 @@ ORDER BY DESC(?lastModified)`;
       '<div title="' + e(KGUtils.SIZE_DESCRIPTION) + '">KG size</div><div>' +
       e(KGUtils.formatBytes(item.sizeBytes)) +
       "</div>" +
+      '<div>Databus file download requests</div><div id="profile-download-count" aria-live="polite">' +
+      renderDownloadStats(item.downloadCounts) +
+      "</div>" +
       "<div>Last update</div><div>" +
       lastUpdatedText +
       "</div>" +
@@ -391,6 +410,11 @@ ORDER BY DESC(?lastModified)`;
       e(item.kgDatabusUri || "n/a") +
       "</a></div>" +
       "</div>" +
+      '<details class="meta">' +
+      '<summary>About Databus file download requests</summary>' +
+      '<p>Counts requests redirected by Databus for files across all registered artifacts and versions. ' +
+      'Direct downloads from providers are excluded. A request can be counted even if the transfer does not finish.</p>' +
+      '</details>' +
       "</article>" +
       '<aside class="card detail">' +
       "<h2>Related graphs</h2>" +
@@ -598,6 +622,10 @@ ORDER BY DESC(?lastModified)`;
       }
 
       renderKG(item, merged);
+      KGUtils.loadDownloadCounts([item.kgDatabusUri]).then((counts) => {
+        item.downloadCounts = counts.get(item.kgDatabusUri) ?? null;
+        document.getElementById("profile-download-count").innerHTML = renderDownloadStats(item.downloadCounts);
+      });
 
       try {
         const relatedCatalog = await loadRelatedCatalogData(item.sourceDomainUri);

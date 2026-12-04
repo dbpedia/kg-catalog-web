@@ -41,6 +41,22 @@ The catalog aggregate resource is excluded from individual KGs.
 The catalog-level production MOSS entry may be absent until populated by the
 backend; **Unavailable** is expected in that case.
 
+## Databus file download requests
+
+The homepage lists and KG profiles show cumulative requests for files across
+all registered artifacts and versions, including historical versions. Each
+distinct Databus file URI contributes once to the KG total. Databus increments
+the counter when it redirects a file request to the provider. Direct provider
+downloads are outside that count, and a redirect can count even if the transfer
+does not finish.
+
+The browser batches the listed KGs on the homepage and queries just the selected
+KG on a profile. Counts refresh on page load. A zero means the file inventory
+and metrics graph were verified and the KG has no recorded requests.
+Failed or incomplete lookups show **Unavailable**. A profile lists the most
+downloaded artifact when multiple artifacts have a unique leader with a
+positive count.
+
 ## Local preview and tests
 
 No build step is required:
@@ -55,6 +71,13 @@ Run the dependency-free shared-logic tests with Node 20 or newer:
 
 ```sh
 node --test tests/size-metrics.test.cjs
+```
+
+Run the download-count query against a local RDF fixture with Oxigraph (test tooling only):
+
+```sh
+npm install --prefix /tmp/kg-catalog-test-tools oxigraph@0.5.2
+OXIGRAPH_MODULE=/tmp/kg-catalog-test-tools/node_modules/oxigraph node --test tests/download-counts.test.cjs
 ```
 
 The optional browser tests use Playwright and D3 as **test tooling only**. Install

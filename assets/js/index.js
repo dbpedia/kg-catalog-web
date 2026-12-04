@@ -383,6 +383,21 @@ ORDER BY DESC(?lastModified)`;
     statTopDomain.textContent = topDomain[0] + " (" + topDomain[1] + " KGs)";
   }
 
+  function downloadCountMarkup(item) {
+    const uri = item.kgDatabusUri || item.groupUri || KGUtils.CATALOG_URI + "/" + encodeURIComponent(item.id);
+    return '<span class="meta" data-download-kg="' + escapeHtml(uri) + '">' +
+      'Databus file download requests: <span>Loading…</span></span>';
+  }
+
+  async function renderDownloadCounts() {
+    const labels = document.querySelectorAll("[data-download-kg]");
+    const counts = await KGUtils.loadDownloadCounts(Array.from(labels, (label) => label.dataset.downloadKg));
+    labels.forEach((label) => {
+      const count = counts.get(label.dataset.downloadKg)?.total;
+      label.firstElementChild.textContent = count === undefined ? "Unavailable" : KGUtils.formatNumber(count);
+    });
+  }
+
   function renderLargest(data) {
     const root = document.getElementById("largest-list");
     const sorted = data.filter((item) => item.sizeBytes !== null).sort(KGUtils.compareSizes).slice(0, 10);
@@ -403,7 +418,7 @@ ORDER BY DESC(?lastModified)`;
           escapeHtml(item.name) +
           '</a><div class="meta">' +
           escapeHtml(item.domainLabel || item.domain || "Unknown domain") +
-          "</div></div>" +
+          "</div>" + downloadCountMarkup(item) + "</div>" +
           '<div class="value">' +
           KGUtils.formatBytes(item.sizeBytes) +
           "</div>" +
@@ -434,7 +449,7 @@ ORDER BY DESC(?lastModified)`;
           escapeHtml(item.name) +
           '</a><div class="meta">' +
           escapeHtml(item.domainLabel || item.domain || "Unknown domain") +
-          "</div></div>" +
+          "</div>" + downloadCountMarkup(item) + "</div>" +
           '<div class="value">' +
           KGUtils.formatRelative(item.lastUpdated) +
           "</div>" +
@@ -464,6 +479,7 @@ ORDER BY DESC(?lastModified)`;
         '<a href="kg.html?id=' + encodeURIComponent(item.id) + '">' +
         '<span class="new-arrival-name">' + escapeHtml(item.name) + '</span>' +
         '<span class="new-arrival-date">Added ' + KGUtils.formatRelative(item.addedAt) + '</span>' +
+        downloadCountMarkup(item) +
         '</a>' +
         '</li>'
       ))
@@ -816,6 +832,7 @@ ORDER BY DESC(?lastModified)`;
     renderLargest(enrichedCatalogData);
     renderLatest(enrichedLatestData);
     renderRecentlyAdded(recentlyAddedData);
+    renderDownloadCounts();
     renderViz(enrichedCatalogData);
   });
 })();
