@@ -57,6 +57,10 @@ Failed or incomplete lookups show **Unavailable**. A profile lists the most
 downloaded artifact when multiple artifacts have a unique leader with a
 positive count.
 
+The Databus lookup sends Virtuoso's `timeout=0` parameter so execution timeouts
+return an HTTP error. The browser also requires a final marker row to detect
+truncated responses that Databus can return with HTTP 200.
+
 ## Local preview and tests
 
 No build step is required:

@@ -45,13 +45,15 @@ test('fixture browser checks', async (t) => {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/sparql') {
-      const query = url.searchParams.get('query') || new URLSearchParams(route.request().postData()).get('query');
+      const query = url.searchParams.get('query');
       queries.push({ host: url.host, query });
       const isMoss = url.host === 'moss.dev.dbpedia.link';
       if (isMoss ? failMoss : failDatabus) return route.fulfill({ status: 503, body: 'Fixture failure' });
       let rows;
       if (query.includes('db:downloadCount')) {
         assert.equal(isMoss, false);
+        assert.equal(route.request().method(), 'GET');
+        assert.equal(url.searchParams.get('timeout'), '0');
         const values = query.match(/VALUES \?kg \{ ([^}]+) \}/)[1];
         const groups = Array.from(values.matchAll(/<([^>]+)>/g), (match) => match[1]);
         downloadBatches.push(groups);
@@ -72,6 +74,7 @@ test('fixture browser checks', async (t) => {
             ...(title ? { artifactTitle: fixture.literal(title) } : {})
           }));
         });
+        rows.push({ complete: fixture.literal('1') });
       } else if (query.includes('SELECT ?totalBytes')) {
         assert.equal(isMoss, true);
         assert.match(query, /<https:\/\/databus.dbpedia.org\/knowledge-graph-catalog> dcat:byteSize/);

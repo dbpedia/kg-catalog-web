@@ -29,14 +29,18 @@ function setup(data, respond) {
   store.load(data, {format: 'application/trig'});
   const calls = [];
   const context = {
-    window: {}, document: { addEventListener() {} }, URLSearchParams, console: { error() {} },
-    fetch: async (url, options) => {
-      if (url === 'assets/data/license-abbreviations.json') return Response.json({});
-      assert.equal(url, 'https://databus.dbpedia.org/sparql');
-      const query = options.body.get('query');
+    window: {}, document: { addEventListener() {} }, URL, URLSearchParams, console: { error() {} },
+    fetch: async (input, options) => {
+      if (input === 'assets/data/license-abbreviations.json') return Response.json({});
+      const url = new URL(input);
+      assert.equal(url.origin + url.pathname, 'https://databus.dbpedia.org/sparql');
+      assert.equal(options.method ?? 'GET', 'GET');
+      assert.equal(options.cache, 'no-store');
+      assert.equal(url.searchParams.get('timeout'), '0');
+      const query = url.searchParams.get('query');
       calls.push(query);
-      if (respond) return respond();
-      return new Response(store.query(query, {results_format: format}));
+      const queryResult = () => JSON.parse(store.query(query, {results_format: format}));
+      return respond ? respond(queryResult) : Response.json(queryResult());
     }
   };
   for (const name of ['common', 'downloads']) {
@@ -87,4 +91,23 @@ test('failed and partial responses and invalid group URIs do not yield zero', as
   const {load, calls} = setup(inventory);
   await load([base, base + 'x> <x', 'https://example.org/x']);
   assert.equal(calls.length, 0);
+});
+
+test('rejects capped HTTP 200 results even when all aggregate rows look complete', async () => {
+  let cappedRows;
+  const { load } = setup(inventory + counters, (result) => {
+    const data = result();
+    assert.equal(data.results.bindings.pop().complete.value, '1');
+    cappedRows = data.results.bindings;
+    return Response.json(data);
+  });
+  const totals = await load([kg, zero]);
+  assert.ok(cappedRows.some((row) => row.bucket.value === kg && row.total.value === '8'));
+  assert.ok(cappedRows.some((row) => row.bucket.value === zero && row.total.value === '0'));
+  assert.equal(totals.size, 0);
+});
+
+test('rejects an HTTP 206 partial result even if the completion marker is present', async () => {
+  const { load } = setup(inventory + counters, (result) => Response.json(result(), {status: 206}));
+  assert.equal((await load([kg])).size, 0);
 });

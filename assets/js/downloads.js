@@ -9,40 +9,45 @@
 PREFIX dcat: <http://www.w3.org/ns/dcat#>
 PREFIX dct: <http://purl.org/dc/terms/>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-SELECT ?kg ?bucket (SUM(?requests) AS ?total) (MAX(?badFile) AS ?incomplete)
-  (MIN(?fileBucketTitle) AS ?artifactTitle)
+SELECT ?kg ?bucket ?total ?incomplete ?artifactTitle ?complete
 WHERE {
   {
-    SELECT ?kg ?bucket ?file (MAX(COALESCE(?count, 0)) AS ?requests)
-      (IF(COUNT(DISTINCT ?count) > 1, 1, MAX(?invalid)) AS ?badFile)
-      (MIN(STR(?title)) AS ?fileBucketTitle)
+    SELECT ?kg ?bucket (SUM(?requests) AS ?total) (MAX(?badFile) AS ?incomplete)
+      (MIN(?fileBucketTitle) AS ?artifactTitle)
     WHERE {
-      VALUES ?kg { ${groups.map((uri) => "<" + uri + ">").join(" ")} }
-      FILTER EXISTS { GRAPH <https://databus.dbpedia.org/__metrics/downloads.jsonld> { ?anyFile db:downloadCount ?anyCount } }
-      ?version a db:Version ; db:group ?kg .
-      OPTIONAL { ?version db:artifact ?artifact }
-      OPTIONAL {
-        ?version dcat:distribution ?dist .
-        OPTIONAL {
-          ?dist db:file ?file .
-          OPTIONAL { GRAPH <https://databus.dbpedia.org/__metrics/downloads.jsonld> { ?file db:downloadCount ?count } }
+      {
+        SELECT ?kg ?bucket ?file (MAX(COALESCE(?count, 0)) AS ?requests)
+          (IF(COUNT(DISTINCT ?count) > 1, 1, MAX(?invalid)) AS ?badFile)
+          (MIN(STR(?title)) AS ?fileBucketTitle)
+        WHERE {
+          VALUES ?kg { ${groups.map((uri) => "<" + uri + ">").join(" ")} }
+          FILTER EXISTS { GRAPH <https://databus.dbpedia.org/__metrics/downloads.jsonld> { ?anyFile db:downloadCount ?anyCount } }
+          ?version a db:Version ; db:group ?kg .
+          OPTIONAL { ?version db:artifact ?artifact }
+          OPTIONAL {
+            ?version dcat:distribution ?dist .
+            OPTIONAL {
+              ?dist db:file ?file .
+              OPTIONAL { GRAPH <https://databus.dbpedia.org/__metrics/downloads.jsonld> { ?file db:downloadCount ?count } }
+            }
+          }
+          BIND(IF(!isIRI(?artifact) || !isIRI(?file) || !BOUND(?artifact) || !BOUND(?file), 1,
+            IF(!BOUND(?count), 0, IF(datatype(?count) = xsd:integer && ?count >= 0, 0, 1))) AS ?invalid)
+          VALUES ?scope { 0 1 }
+          BIND(IF(?scope = 0, ?kg, COALESCE(?artifact, ?kg)) AS ?bucket)
+          OPTIONAL { ?bucket dct:title ?title . FILTER(isLiteral(?title)) }
         }
+        GROUP BY ?kg ?bucket ?file
       }
-      BIND(IF(!isIRI(?artifact) || !isIRI(?file) || !BOUND(?artifact) || !BOUND(?file), 1,
-        IF(!BOUND(?count), 0, IF(datatype(?count) = xsd:integer && ?count >= 0, 0, 1))) AS ?invalid)
-      VALUES ?scope { 0 1 }
-      BIND(IF(?scope = 0, ?kg, COALESCE(?artifact, ?kg)) AS ?bucket)
-      OPTIONAL { ?bucket dct:title ?title . FILTER(isLiteral(?title)) }
     }
-    GROUP BY ?kg ?bucket ?file
+    GROUP BY ?kg ?bucket
   }
+  UNION { BIND(1 AS ?complete) }
 }
-GROUP BY ?kg ?bucket
-ORDER BY ?kg DESC(?bucket != ?kg)`;
+ORDER BY ASC(BOUND(?complete)) ?kg DESC(?bucket != ?kg)`;
   }
 
-  // Missing entries mean unavailable. The KG row follows its artifact rows,
-  // so a truncated row list cannot publish an unfinished group's subtotal.
+  // Missing entries mean unavailable. The KG row follows its artifact rows.
   async function loadDownloadCounts(groupUris) {
     const groups = [...new Set(groupUris)].filter((uri) =>
       isIndividualKg(uri) && !/[\s<>"{}|^`\\\x00-\x1f]/.test(uri));
@@ -50,17 +55,24 @@ ORDER BY ?kg DESC(?bucket != ?kg)`;
     if (!groups.length) return results;
 
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { Accept: "application/sparql-results+json" },
-        body: new URLSearchParams({ query: buildQuery(groups), format: "application/sparql-results+json" })
+      const url = new URL(endpoint);
+      // Databus forwards GET parameters and status, but can hide Virtuoso's
+      // partial-result headers. timeout=0 makes a query timeout an HTTP error.
+      url.search = new URLSearchParams({ query: buildQuery(groups), format: "application/sparql-results+json", timeout: "0" });
+      const response = await fetch(url.toString(), {
+        cache: "no-store",
+        headers: { Accept: "application/sparql-results+json" }
       });
-      if (!response.ok || response.headers.get("X-SQL-State") || response.headers.get("X-SPARQL-MaxRows")) {
+      if (response.status !== 200 || response.headers.get("X-SQL-State") || response.headers.get("X-SPARQL-MaxRows")) {
         throw new Error("Databus returned failed or limited results");
       }
       const payload = await response.json();
+      const rows = payload.results.bindings;
+      // A server-side row cap can still return HTTP 200. Require the final
+      // marker before using any aggregate rows.
+      if (rows.at(-1)?.complete?.value !== "1") return results;
       const pending = new Map(groups.map((kg) => [kg, { artifacts: new Map(), valid: true }]));
-      for (const row of payload.results.bindings) {
+      for (const row of rows.slice(0, -1)) {
         const kg = row.kg?.value;
         const entry = pending.get(kg);
         if (!entry) continue;
