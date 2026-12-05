@@ -307,13 +307,49 @@ ORDER BY DESC(?lastModified)`;
       '</strong> was found in the live catalog data.</p><a class="btn primary" href="catalog.html">Go to browse</a></section>';
   }
 
-  function renderKG(item, all) {
-    document.title = item.name + " | KG Catalog";
-    const root = document.getElementById("kg-root");
-    const related = all
+  function renderDownloadStats(counts) {
+    if (!counts) return "Unavailable";
+
+    const total = e(KGUtils.formatNumber(counts.total));
+    if (counts.artifacts.size < 2) return total;
+
+    const [first, second] = [...counts.artifacts].sort((a, b) => b[1].total - a[1].total);
+    const [uri, leader] = first;
+    if (leader.total === 0 || leader.total === second[1].total) return total;
+
+    const name = leader.title || labelizeId(extractLastSegment(uri)) || uri;
+    return total + '<br><span class="meta">Most downloaded artifact: <strong>' +
+      e(name) + '</strong> (' + e(KGUtils.formatNumber(leader.total)) + ' requests)</span>';
+  }
+
+  function renderRelatedGraphs(item, candidates) {
+    document.getElementById("related-graphs").innerHTML = candidates
       .filter((x) => x.domain === item.domain && x.id !== item.id)
       .sort(KGUtils.compareSizes)
-      .slice(0, 7);
+      .slice(0, 7)
+      .map((r) => {
+        return (
+          '<li class="list-item">' +
+          '<div class="rank">•</div>' +
+          '<div><a class="name" href="kg.html?id=' +
+          encodeURIComponent(r.id) +
+          '">' +
+          e(r.name) +
+          '</a><div class="meta">Last updated: ' +
+          e(r.lastUpdated ? KGUtils.formatRelative(r.lastUpdated) : "n/a") +
+          "</div></div>" +
+          '<div class="value">' +
+          e(KGUtils.formatBytes(r.sizeBytes)) +
+          "</div>" +
+          "</li>"
+        );
+      })
+      .join("");
+  }
+
+  function renderKG(item) {
+    document.title = item.name + " | KG Catalog";
+    const root = document.getElementById("kg-root");
 
     const lastUpdatedText = item.lastUpdated
       ? e(KGUtils.formatDateTime(item.lastUpdated)) + " (" + e(KGUtils.formatRelative(item.lastUpdated)) + ")"
@@ -376,6 +412,8 @@ ORDER BY DESC(?lastModified)`;
       '<div title="' + e(KGUtils.SIZE_DESCRIPTION) + '">KG size</div><div>' +
       e(KGUtils.formatBytes(item.sizeBytes)) +
       "</div>" +
+      '<div><span role="group" aria-label="Total file downloads" tabindex="0" aria-describedby="download-tooltip">Total file downloads:</span></div>' +
+      '<div id="profile-download-count" aria-live="polite">Loading…</div>' +
       "<div>Last update</div><div>" +
       lastUpdatedText +
       "</div>" +
@@ -397,27 +435,7 @@ ORDER BY DESC(?lastModified)`;
       '<p class="meta">Same domain: ' +
       e(item.domain) +
       "</p>" +
-      '<ul class="list">' +
-      related
-        .map((r) => {
-          return (
-            '<li class="list-item">' +
-            '<div class="rank">•</div>' +
-            '<div><a class="name" href="kg.html?id=' +
-            encodeURIComponent(r.id) +
-            '">' +
-            e(r.name) +
-            '</a><div class="meta">Last updated: ' +
-            e(r.lastUpdated ? KGUtils.formatRelative(r.lastUpdated) : "n/a") +
-            "</div></div>" +
-            '<div class="value">' +
-            e(KGUtils.formatBytes(r.sizeBytes)) +
-            "</div>" +
-            "</li>"
-          );
-        })
-        .join("") +
-      "</ul>" +
+      '<ul id="related-graphs" class="list"></ul>' +
       '<div style="margin-top:0.7rem;"><a class="btn secondary" href="catalog.html?sort=size">Browse all</a></div>' +
       "</aside>" +
       "</section>";
@@ -597,7 +615,11 @@ ORDER BY DESC(?lastModified)`;
         return;
       }
 
-      renderKG(item, merged);
+      renderKG(item);
+      renderRelatedGraphs(item, merged);
+      KGUtils.loadDownloadCounts([item.kgDatabusUri]).then((counts) => {
+        document.getElementById("profile-download-count").innerHTML = renderDownloadStats(counts.get(item.kgDatabusUri));
+      });
 
       try {
         const relatedCatalog = await loadRelatedCatalogData(item.sourceDomainUri);
@@ -610,7 +632,7 @@ ORDER BY DESC(?lastModified)`;
             license: metadata.license || relatedItem.license
           };
         });
-        renderKG(item, [item, ...related]);
+        renderRelatedGraphs(item, related);
       } catch (error) {
         console.error("Could not load related KG data:", error);
       }

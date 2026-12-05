@@ -493,7 +493,7 @@ h1 {
 }
 
 .new-arrivals {
-  height: 108px;
+  min-height: 108px;
   margin-top: 1.3rem;
   padding: 1rem 1rem 0.25rem;
   border-bottom: 1px solid var(--line);
@@ -517,19 +517,18 @@ h1 {
   list-style: none;
 }
 
-.new-arrival-item a {
+.new-arrival-item {
   display: flex;
   min-height: 46px;
   flex-direction: column;
-  justify-content: space-between;
   gap: 0.2rem;
   padding: 0.35rem 0.6rem;
   border-radius: 7px;
   transition: background 160ms ease;
 }
 
-.new-arrival-item a:hover,
-.new-arrival-item a:focus-visible {
+.new-arrival-item:hover,
+.new-arrival-item:focus-within {
   background: var(--surface-alt);
 }
 
@@ -544,12 +543,6 @@ h1 {
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.new-arrival-date {
-  color: var(--text-soft);
-  font-size: 0.78rem;
-  line-height: 1.1;
 }
 
 .new-arrival-empty {
@@ -602,6 +595,15 @@ h1 {
   border-top: none;
 }
 
+.kg-ranked-list .list-item {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+
+.kg-ranked-list .name {
+  overflow-wrap: anywhere;
+}
+
 .panel-card .list-item:has(.name:hover),
 .panel-card .list-item:focus-within {
   background: var(--surface-alt);
@@ -622,8 +624,8 @@ h1 {
 
 .name:hover,
 .name:focus-visible,
-.new-arrival-item a:hover .new-arrival-name,
-.new-arrival-item a:focus-visible .new-arrival-name {
+.new-arrival-name:hover,
+.new-arrival-name:focus-visible {
   text-decoration: underline;
   text-underline-offset: 0.16em;
 }
@@ -631,6 +633,54 @@ h1 {
 .meta {
   color: var(--text-soft);
   font-size: 0.78rem;
+}
+
+.kg-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.35rem;
+  line-height: 1.25;
+}
+
+.kg-list-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+#download-tooltip {
+  position: fixed;
+  z-index: 20;
+  max-width: min(250px, calc(100vw - 16px));
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  background: #1a2333;
+  color: #fff;
+  font-size: 0.78rem;
+}
+
+[aria-describedby="download-tooltip"]:focus-visible {
+  outline: 2px solid var(--dbp-blue);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.download-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.download-count svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .value {
