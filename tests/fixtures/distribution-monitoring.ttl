@@ -1,0 +1,55 @@
+@prefix db: <https://dataid.dbpedia.org/databus#> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix mon: <https://kg-catalog.dbpedia.org/ns/monitoring#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <https://example.org/> .
+@base <https://databus.dbpedia.org/knowledge-graph-catalog/> .
+
+<demo> a db:Group .
+<empty> a db:Group .
+<demo/a/v2> a db:Version ; db:group <demo> ; db:artifact <demo/a> ;
+    dct:hasVersion "v2" ; dcat:distribution <demo/a/v2#old> .
+<demo/a/v10> a db:Version ; db:group <demo> ; db:artifact <demo/a> ;
+    dct:hasVersion "v10" ; dcat:distribution <demo/a/v10#one>, <demo/a/v10#two> .
+<demo/b/rolling> a db:Version ; db:group <demo> ; db:artifact <demo/b> ;
+    dct:hasVersion "rolling" ; dcat:distribution <demo/b/rolling#three> .
+
+<demo/a/v2#old> db:file <demo/a/v2/old> ; dcat:downloadURL ex:one .
+<demo/a/v10#one> db:file <demo/a/v10/one> ; dcat:downloadURL ex:one ;
+    db:sha256sum "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" .
+<demo/a/v10#two> db:file <demo/a/v10/two> ; dcat:downloadURL ex:two .
+<demo/b/rolling#three> db:file <demo/b/rolling/three> ; dcat:downloadURL ex:three .
+
+ex:old-access a mon:Check ; mon:group <demo> ;
+    mon:version <demo/a/v2> ; mon:distribution <demo/a/v2#old> ;
+    mon:file <demo/a/v2/old> ; mon:sourceUrl ex:one ;
+    mon:checkType mon:access ; mon:outcome mon:notFound ;
+    mon:checkedAt "2026-12-01T12:00:00Z"^^xsd:dateTime .
+ex:access a mon:Check ; mon:group <demo> ;
+    mon:version <demo/a/v10> ; mon:distribution <demo/a/v10#one> ;
+    mon:file <demo/a/v10/one> ; mon:sourceUrl ex:one ;
+    mon:publishedSha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;
+    mon:checkType mon:access ; mon:outcome mon:readable ;
+    mon:checkedAt "2026-11-27T12:00:00Z"^^xsd:dateTime .
+ex:match a mon:Check ; mon:group <demo> ;
+    mon:version <demo/a/v10> ; mon:distribution <demo/a/v10#one> ;
+    mon:file <demo/a/v10/one> ; mon:sourceUrl ex:one ;
+    mon:publishedSha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;
+    mon:checkType mon:integrity ; mon:outcome mon:match ;
+    mon:checkedAt "2026-11-23T12:00:00Z"^^xsd:dateTime .
+ex:timeout a mon:Check ; mon:group <demo> ;
+    mon:version <demo/a/v10> ; mon:distribution <demo/a/v10#one> ;
+    mon:file <demo/a/v10/one> ; mon:sourceUrl ex:one ;
+    mon:publishedSha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;
+    mon:checkType mon:integrity ; mon:outcome mon:timeout ;
+    mon:checkedAt "2026-11-28T12:00:00Z"^^xsd:dateTime .
+ex:no-digest a mon:Check ; mon:group <demo> ;
+    mon:version <demo/a/v10> ; mon:distribution <demo/a/v10#two> ;
+    mon:file <demo/a/v10/two> ; mon:sourceUrl ex:two ;
+    mon:checkType mon:access ; mon:outcome mon:restricted ;
+    mon:checkedAt "2026-11-29T12:00:00Z"^^xsd:dateTime .
+ex:skip a mon:Skip ; mon:group <demo> ;
+    mon:version <demo/a/v10> ; mon:distribution <demo/a/v10#one> ;
+    mon:file <demo/a/v10/one> ; mon:sourceUrl ex:one ;
+    mon:checkType mon:integrity ; mon:decidedAt "2026-12-01T12:00:00Z"^^xsd:dateTime .
