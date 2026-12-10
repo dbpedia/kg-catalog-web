@@ -650,15 +650,14 @@ ORDER BY DESC(?lastModified)`;
     if (!value || !navigator.clipboard?.writeText) return;
 
     navigator.clipboard.writeText(value).then(function () {
-      const oldLabel = button.getAttribute("aria-label") || "Copy KG-PID";
-      const oldTitle = button.getAttribute("title") || "Copy KG-PID";
       button.setAttribute("aria-label", "Copied");
       button.setAttribute("title", "Copied");
       button.classList.add("copied");
 
-      window.setTimeout(function () {
-        button.setAttribute("aria-label", oldLabel);
-        button.setAttribute("title", oldTitle);
+      window.clearTimeout(button.copyResetTimer);
+      button.copyResetTimer = window.setTimeout(function () {
+        button.setAttribute("aria-label", "Copy KG-PID");
+        button.setAttribute("title", "Copy KG-PID");
         button.classList.remove("copied");
       }, 1200);
     });
