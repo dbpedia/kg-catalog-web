@@ -39,10 +39,13 @@ test('fixture browser checks', async (t) => {
   let failDownloads = false;
   let delayRelated = false;
   let releaseRelated;
+  let monitoringState = 'missing';
+  let delayMonitoring = false;
+  let releaseMonitoring;
   const downloadBatches = [];
   const queries = [];
   const relatedResponses = [];
-  await page.route('**/*', async (route) => {
+  const routeFixture = async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/sparql') {
       const query = url.searchParams.get('query');
@@ -50,7 +53,14 @@ test('fixture browser checks', async (t) => {
       const isMoss = url.host === 'moss.dev.dbpedia.link';
       if (isMoss ? failMoss : failDatabus) return route.fulfill({ status: 503, body: 'Fixture failure' });
       let rows;
-      if (query.includes('db:downloadCount')) {
+      if (query.includes('?group ?artifact ?version ?label') || query.includes('?version ?distribution ?file ?source ?sha') ||
+          query.includes('PREFIX mon:')) {
+        if (monitoringState === (isMoss ? 'moss-failure' : 'databus-failure')) {
+          return route.fulfill({ status: 503, body: 'Monitoring fixture failure' });
+        }
+        if (delayMonitoring) await new Promise((resolve) => { releaseMonitoring = resolve; });
+        rows = fixture.monitoringRows(query, monitoringState);
+      } else if (query.includes('db:downloadCount')) {
         assert.equal(isMoss, false);
         assert.equal(route.request().method(), 'GET');
         assert.equal(url.searchParams.get('timeout'), '0');
@@ -107,7 +117,8 @@ test('fixture browser checks', async (t) => {
     if (url.pathname.endsWith('/d3.min.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(d3Path, 'utf8') });
     // No third-party network traffic during tests (fonts, logo).
     return route.fulfill({ body: '', status: 200 });
-  });
+  };
+  await page.route('**/*', routeFixture);
 
   await t.test('homepage loading, total, rankings, aggregate exclusion and visualization', async () => {
     delayTotal = true;
@@ -318,6 +329,162 @@ test('fixture browser checks', async (t) => {
     await page.goto(baseUrl + '/kg.html?id=normal');
     await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
     assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+  });
+
+  await t.test('profile monitoring shows full and partial coverage and preserves an earlier checksum match', async () => {
+    const profileUrl = baseUrl + '/kg.html?id=normal';
+    const access = page.locator('#profile-monitoring-access');
+    const integrity = page.locator('#profile-monitoring-integrity');
+    const download = page.locator('.kv a[href="' + fixture.base + '/normal"]');
+    try {
+      monitoringState = 'all-pass';
+      delayMonitoring = true;
+      await page.goto(profileUrl, { waitUntil: 'domcontentloaded' });
+      await eventually(page, () => document.querySelector('#profile-monitoring-access')?.textContent === 'Loading…');
+      assert.equal(await integrity.textContent(), 'Loading…');
+      assert.equal(await download.getAttribute('href'), fixture.base + '/normal');
+      while (!releaseMonitoring) await new Promise((resolve) => setTimeout(resolve, 10));
+      delayMonitoring = false;
+      releaseMonitoring();
+      await eventually(page, () => document.querySelector('#profile-monitoring-integrity')?.textContent.includes('All files passed'));
+      assert.equal(await access.locator('.monitoring-status--success').innerText(), 'All files passed ⓘ');
+      assert.equal(await access.locator('.monitoring-date').innerText(), '4 Dec 2026');
+      assert.equal(await integrity.locator('.monitoring-date').innerText(), '5 Dec 2026');
+      assert.match(await page.locator('#monitoring-tooltip-access').textContent(), /3 of 3 files checked.*3 readable/);
+      assert.match(await page.locator('#monitoring-tooltip-integrity').textContent(), /3 of 3 files checked.*3 matched/);
+      assert.doesNotMatch(await page.locator('#monitoring-tooltip-integrity').textContent(), /earlier checksum/);
+
+      monitoringState = 'mixed';
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(profileUrl);
+        await eventually(page, () => document.querySelector('#profile-monitoring-integrity')?.textContent.includes('Some checks unsuccessful'));
+        assert.deepEqual(await page.locator('.kv > div:nth-child(odd)').allTextContents(), [
+          'KG size', 'Total file downloads:', 'Last update', 'License', 'Maintainer(s)',
+          'Databus KG download', 'Access checks', 'Integrity checks'
+        ]);
+        assert.equal(await access.locator('.monitoring-status--partial').innerText(), 'Partial coverage ⓘ');
+        assert.equal(await access.locator('.monitoring-date').innerText(), '4–5 Dec 2026');
+        assert.equal(await integrity.locator('.monitoring-status--failure').innerText(), 'Some checks unsuccessful ⓘ');
+        assert.equal(await integrity.locator('.monitoring-date').innerText(), '5 Dec 2026');
+        for (const row of [access, integrity]) {
+          assert.equal(await row.locator('.monitoring-status').evaluate((status) => {
+            const style = getComputedStyle(status);
+            const components = style.color.match(/\d+/g).map((part) => {
+              const sRgb = Number(part) / 255;
+              return sRgb <= 0.04045 ? sRgb / 12.92 : ((sRgb + 0.055) / 1.055) ** 2.4;
+            });
+            const luminance = 0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2];
+            return style.fontWeight === '400' && 1.05 / (luminance + 0.05) >= 4.5;
+          }), true);
+          assert.equal(await row.locator('.monitoring-info').getAttribute('aria-hidden'), 'true');
+        }
+        if (width === 1280) {
+          assert.ok(await access.evaluate((row) =>
+            row.querySelector('.monitoring-status').getBoundingClientRect().top ===
+            row.querySelector('.monitoring-date').getBoundingClientRect().top));
+        }
+        const accessTip = page.locator('#monitoring-tooltip-access');
+        const integrityTip = page.locator('#monitoring-tooltip-integrity');
+        assert.equal(await accessTip.isVisible(), false);
+        assert.equal(await integrityTip.isVisible(), false);
+        await access.locator('[aria-describedby]').hover();
+        assert.ok(await accessTip.isVisible());
+        assert.match(await accessTip.innerText(), /2 of 3 files checked.*2 readable.*1 unchecked/);
+        assert.match(await accessTip.innerText(), /Checked 4–5 Dec 2026 UTC/);
+        await access.locator('[aria-describedby]').focus();
+        await page.keyboard.press('Tab');
+        assert.ok(await integrity.getByRole('group', { name: /Integrity checks/ }).evaluate((node) =>
+          node === document.activeElement));
+        assert.equal(await accessTip.isVisible(), false);
+        assert.ok(await integrityTip.isVisible());
+        assert.match(await integrityTip.innerText(), /2 of 3 files checked.*1 matched.*1 timed out.*1 unchecked/);
+        assert.match(await integrityTip.innerText(), /1 earlier checksum match \(1 Dec 2026 UTC\)/);
+        await page.keyboard.press('Escape');
+        assert.equal(await integrityTip.isVisible(), false);
+        assert.ok(await integrity.locator('[aria-describedby]').evaluate((node) => node === document.activeElement));
+        await page.locator('#kg-root h1').click();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        assert.equal(await integrity.evaluate((element) => {
+          const label = element.previousElementSibling;
+          return element.getBoundingClientRect().top > label.getBoundingClientRect().top;
+        }), width === 320);
+        assert.equal(await download.getAttribute('href'), fixture.base + '/normal');
+        if (width === 320) {
+          const labelPadding = await download.evaluate((link) =>
+            parseFloat(getComputedStyle(link.parentElement.previousElementSibling).paddingInlineEnd));
+          assert.ok(labelPadding >= 8);
+        }
+        if (process.env.SCREENSHOT_DIR) {
+          await page.locator('article.card.detail').screenshot({
+            path: path.join(process.env.SCREENSHOT_DIR, 'monitoring-' + (width === 1280 ? 'desktop' : 'narrow') + '.png'),
+            style: '.site-header { visibility: hidden; }'
+          });
+        }
+      }
+
+      const touch = await browser.newContext({ viewport: { width: 375, height: 900 }, hasTouch: true, isMobile: true });
+      try {
+        await touch.route('**/*', routeFixture);
+        const touchPage = await touch.newPage();
+        await touchPage.goto(profileUrl);
+        for (const mode of ['access', 'integrity']) {
+          const trigger = touchPage.locator('#profile-monitoring-' + mode + ' [aria-describedby]');
+          const tooltip = touchPage.locator('#monitoring-tooltip-' + mode);
+          await trigger.tap();
+          assert.ok(await tooltip.isVisible());
+          const bounds = await tooltip.boundingBox();
+          const target = await trigger.boundingBox();
+          assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 375);
+          assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 900);
+          assert.ok(bounds.y + bounds.height <= target.y + 1 || bounds.y >= target.y + target.height - 1);
+        }
+        if (process.env.SCREENSHOT_DIR) {
+          await touchPage.screenshot({
+            path: path.join(process.env.SCREENSHOT_DIR, 'monitoring-touch-tooltip.png'),
+            style: '.site-header { visibility: hidden; }'
+          });
+        }
+        await touchPage.getByRole('heading', { name: 'Related graphs' }).tap();
+        assert.equal(await touchPage.locator('#monitoring-tooltip-integrity').isVisible(), false);
+      } finally {
+        await touch.close();
+      }
+    } finally {
+      monitoringState = 'missing';
+      delayMonitoring = false;
+      releaseMonitoring?.();
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+  });
+
+  await t.test('profile distinguishes missing observations, empty inventory, and monitoring endpoint failures', async () => {
+    try {
+      for (const [state, expected, coverage] of [
+        ['missing', 'No checks recorded', /0 of 3 files checked.*3 unchecked/],
+        ['empty', 'No registered files', null],
+        ['databus-failure', 'Monitoring unavailable', null],
+        ['moss-failure', 'Monitoring unavailable', /0 of 3 files checked.*3 unavailable/]
+      ]) {
+        monitoringState = state;
+        await page.goto(baseUrl + '/kg.html?id=normal');
+        await eventually(page, (message) => ['access', 'integrity'].every((mode) =>
+          document.querySelector('#profile-monitoring-' + mode)?.textContent.startsWith(message)), expected);
+        for (const mode of ['access', 'integrity']) {
+          const text = await page.locator('#profile-monitoring-' + mode + ' .monitoring-status--neutral').innerText();
+          assert.equal(text, expected + ' ⓘ');
+          const tooltip = page.locator('#monitoring-tooltip-' + mode);
+          if (coverage) assert.match(await tooltip.textContent(), coverage);
+          else assert.doesNotMatch(await tooltip.textContent(), /files checked/);
+          assert.equal(await tooltip.isVisible(), false);
+          assert.doesNotMatch(text, /All files passed/);
+        }
+        assert.match(await page.locator('#kg-root').textContent(), /Metadata remains visible/);
+        assert.equal(await page.locator('.kv a[href="' + fixture.base + '/normal"]').count(), 1);
+      }
+    } finally {
+      monitoringState = 'missing';
+    }
   });
 
   await t.test('related KG queries and results respect each selected domain', async () => {
