@@ -27,9 +27,9 @@ function setup({ data = fixture, extra = '', respond } = {}) {
       return respond ? respond(results, moss) : Response.json(results());
     }
   };
-  for (const script of ['common', 'distribution-monitoring']) {
-    vm.runInNewContext(fs.readFileSync('assets/js/' + script + '.js', 'utf8'), context);
-  }
+  vm.runInNewContext(fs.readFileSync('assets/js/common.js', 'utf8'), context);
+  context.window.KGUtils.distributionMonitoringEndpoint = 'https://moss.dev.dbpedia.link/sparql';
+  vm.runInNewContext(fs.readFileSync('assets/js/distribution-monitoring.js', 'utf8'), context);
   return {
     calls,
     load: async (id = 'demo') => JSON.parse(JSON.stringify(await context.window.KGUtils.loadDistributionMonitoring(base + id)))

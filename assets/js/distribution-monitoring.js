@@ -1,8 +1,7 @@
 (function () {
-  const { isIndividualKg } = window.KGUtils;
+  const { isIndividualKg, distributionMonitoringEndpoint: moss } = window.KGUtils;
   const databus = "https://databus.dbpedia.org/sparql";
   const catalog = "https://databus.dbpedia.org/knowledge-graph-catalog";
-  const moss = "https://moss.dev.dbpedia.link/sparql";
   const inventoryPrefixes = `PREFIX db: <https://dataid.dbpedia.org/databus#>
 PREFIX dcat: <http://www.w3.org/ns/dcat#>
 PREFIX dct: <http://purl.org/dc/terms/>`;

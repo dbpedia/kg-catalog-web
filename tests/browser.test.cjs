@@ -12,12 +12,17 @@ const root = path.resolve(__dirname, '..');
 function eventually(page, fn, arg) { return page.waitForFunction(fn, arg); }
 
 test('fixture browser checks', async (t) => {
+  let monitoringEnabled = false;
   const server = http.createServer((req, res) => {
     const file = path.join(root, new URL(req.url, 'http://localhost').pathname.replace(/^\//, '') || 'index.html');
     fs.readFile(file, (err, content) => {
       if (err) { res.writeHead(404); res.end(); return; }
       const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
       res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
+      if (monitoringEnabled && file === path.join(root, 'assets/js/common.js')) {
+        content = content.toString().replace('const distributionMonitoringEndpoint = null;',
+          'const distributionMonitoringEndpoint = "https://moss.dev.dbpedia.link/sparql";');
+      }
       res.end(content);
     });
   });
@@ -45,6 +50,9 @@ test('fixture browser checks', async (t) => {
   const downloadBatches = [];
   const queries = [];
   const relatedResponses = [];
+  const isMonitoringQuery = (query) => query.includes('?group ?artifact ?version ?label') ||
+    query.includes('SELECT DISTINCT ?version ?complete') || query.includes('?version ?distribution ?file ?source ?sha') ||
+    query.includes('PREFIX mon:');
   const routeFixture = async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/sparql') {
@@ -53,9 +61,7 @@ test('fixture browser checks', async (t) => {
       const isMoss = url.host === 'moss.dev.dbpedia.link';
       if (isMoss ? failMoss : failDatabus) return route.fulfill({ status: 503, body: 'Fixture failure' });
       let rows;
-      if (query.includes('?group ?artifact ?version ?label') || query.includes('SELECT DISTINCT ?version ?complete') ||
-          query.includes('?version ?distribution ?file ?source ?sha') ||
-          query.includes('PREFIX mon:')) {
+      if (isMonitoringQuery(query)) {
         if (monitoringState === (isMoss ? 'moss-failure' : 'databus-failure')) {
           return route.fulfill({ status: 503, body: 'Monitoring fixture failure' });
         }
@@ -334,7 +340,23 @@ test('fixture browser checks', async (t) => {
     assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
   });
 
-  await t.test('profile monitoring shows full and partial coverage and preserves an earlier checksum match', async () => {
+  await t.test('default-off monitoring makes no requests and leaves the profile usable', async () => {
+    const previous = queries.length;
+    await page.goto(baseUrl + '/kg.html?id=normal', { waitUntil: 'networkidle' });
+    assert.equal(await page.locator('#kg-root h1').textContent(), 'Normal <KG>');
+    assert.deepEqual(await page.locator('.kv > div:nth-child(odd)').allTextContents(),
+      ['KG size', 'Total file downloads:', 'Last update', 'License', 'Maintainer(s)', 'Databus KG download']);
+    assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+    assert.match(await page.locator('#profile-download-count').textContent(), /^42Most downloaded artifact:/);
+    assert.equal(await page.locator('.databus-download-label + div a').getAttribute('href'), fixture.base + '/normal');
+    assert.equal(await page.locator('[id^="monitoring-tooltip-"]').count(), 0);
+    assert.equal(queries.slice(previous).filter(({ query }) => isMonitoringQuery(query)).length, 0);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+      .some(({ name }) => name.endsWith('/distribution-monitoring.js'))), false);
+  });
+
+  monitoringEnabled = true;
+  await t.test('enabled profile monitoring shows full and partial coverage and preserves an earlier checksum match', async () => {
     const profileUrl = baseUrl + '/kg.html?id=normal';
     const access = page.locator('#profile-monitoring-access');
     const integrity = page.locator('#profile-monitoring-integrity');
@@ -461,26 +483,29 @@ test('fixture browser checks', async (t) => {
     }
   });
 
-  await t.test('monitoring tooltip can scroll without jumping in a short viewport', async () => {
+  await t.test('keyboard scrolls the monitoring tooltip in a short viewport', async () => {
     try {
       monitoringState = 'mixed';
       await page.setViewportSize({ width: 320, height: 180 });
       await page.goto(baseUrl + '/kg.html?id=normal');
       const trigger = page.locator('#profile-monitoring-integrity [aria-describedby]');
-      await trigger.evaluate((element) => {
-        element.scrollIntoView({ block: 'center' });
-        element.focus({ preventScroll: true });
-      });
+      await trigger.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await trigger.focus();
       const tooltip = page.locator('#monitoring-tooltip-integrity');
       assert.equal(await tooltip.isVisible(), true);
-      const scroll = await tooltip.evaluate(async (element) => {
-        element.scrollTop = 30;
-        const immediate = element.scrollTop;
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return { immediate, afterScroll: element.scrollTop };
+      assert.equal(await tooltip.evaluate((element) => element.scrollTop), 0);
+      const viewportScroll = await page.evaluate(() => window.scrollY);
+      await page.keyboard.press('End');
+      await eventually(page, () => {
+        const element = document.getElementById('monitoring-tooltip-integrity');
+        return element.scrollTop > 0 && element.scrollHeight - element.clientHeight - element.scrollTop <= 1;
       });
-      assert.ok(scroll.immediate > 0, 'Fixture must overflow the tooltip');
-      assert.equal(scroll.afterScroll, scroll.immediate);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await tooltip.evaluate((element) => element.scrollTop > 0));
+      assert.equal(await page.evaluate(() => window.scrollY), viewportScroll);
+      assert.ok(await trigger.evaluate((element) => element === document.activeElement));
+      await page.keyboard.press('Home');
+      assert.equal(await tooltip.evaluate((element) => element.scrollTop), 0);
       await page.keyboard.press('Escape');
       assert.equal(await tooltip.isVisible(), false);
     } finally {
@@ -518,6 +543,7 @@ test('fixture browser checks', async (t) => {
     }
   });
 
+  monitoringEnabled = false;
   await t.test('related KG queries and results respect each selected domain', async () => {
     for (const [id, domain, expected] of [
       ['normal', 'Cross-domain', ['small', 'zero', 'missing', 'conflict', 'invalid']],

@@ -400,6 +400,7 @@ ORDER BY DESC(?lastModified)`;
   async function loadProfileMonitoring(kgDatabusUri) {
     let result;
     try {
+      await import("./distribution-monitoring.js");
       result = await KGUtils.loadDistributionMonitoring(kgDatabusUri);
     } catch (error) {
       console.error("Could not load profile monitoring:", error);
@@ -515,8 +516,9 @@ ORDER BY DESC(?lastModified)`;
       "\">" +
       e(item.kgDatabusUri || "n/a") +
       "</a></div>" +
-      '<div class="monitoring-label">Access checks</div><div class="monitoring-result" id="profile-monitoring-access" aria-live="polite">Loading…</div>' +
-      '<div class="monitoring-label">Integrity checks</div><div class="monitoring-result" id="profile-monitoring-integrity" aria-live="polite">Loading…</div>' +
+      (KGUtils.distributionMonitoringEndpoint ?
+        '<div class="monitoring-label">Access checks</div><div class="monitoring-result" id="profile-monitoring-access" aria-live="polite">Loading…</div>' +
+        '<div class="monitoring-label">Integrity checks</div><div class="monitoring-result" id="profile-monitoring-integrity" aria-live="polite">Loading…</div>' : "") +
       "</div>" +
       "</article>" +
       '<aside class="card detail">' +
@@ -706,7 +708,7 @@ ORDER BY DESC(?lastModified)`;
 
       renderKG(item);
       renderRelatedGraphs(item, merged);
-      loadProfileMonitoring(item.kgDatabusUri);
+      if (KGUtils.distributionMonitoringEndpoint) loadProfileMonitoring(item.kgDatabusUri);
       KGUtils.loadDownloadCounts([item.kgDatabusUri]).then((counts) => {
         document.getElementById("profile-download-count").innerHTML = renderDownloadStats(counts.get(item.kgDatabusUri));
       });

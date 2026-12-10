@@ -71,6 +71,22 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Open <http://127.0.0.1:8000/>. Live pages need MOSS and Databus access.
 
+Distribution monitoring on KG profiles is off by default. In
+`assets/js/common.js`, `distributionMonitoringEndpoint = null` suppresses the
+Access checks and Integrity checks rows and skips all monitoring queries.
+Existing metadata and download counts still load as usual.
+
+To preview monitoring locally, set `distributionMonitoringEndpoint` to
+`"https://moss.dev.dbpedia.link/sparql"` in your local checkout and reload the KG
+profile. Keep that setting local. The browser fixtures enable monitoring in
+their own local server and mock the endpoint.
+
+To roll out monitoring, first obtain approval for production and verify that
+the production MOSS SPARQL endpoint serves the monitoring data contract with
+anonymous browser access and CORS. Set `distributionMonitoringEndpoint` to that
+approved endpoint in the rollout change. GitHub Pages publishes from the root
+of `main`, so merging that change enables monitoring on the public site.
+
 Run the dependency-free shared-logic tests with Node 20 or newer:
 
 ```sh

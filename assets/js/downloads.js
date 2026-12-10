@@ -167,7 +167,21 @@ ORDER BY ASC(BOUND(?complete)) ?kg DESC(?bucket != ?kg)`;
       else if (active && !tooltip.contains(event.target)) hide();
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && active) hide();
+      if (!active) return;
+      if (event.key === "Escape") {
+        hide();
+        return;
+      }
+      if (!active.contains(event.target) || tooltip.scrollHeight <= tooltip.clientHeight ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const offsets = {
+        ArrowUp: -40, ArrowDown: 40,
+        PageUp: -tooltip.clientHeight, PageDown: tooltip.clientHeight,
+        Home: -tooltip.scrollHeight, End: tooltip.scrollHeight
+      };
+      if (!Object.hasOwn(offsets, event.key)) return;
+      event.preventDefault();
+      tooltip.scrollTop += offsets[event.key];
     });
     window.addEventListener("scroll", (event) => {
       if (active && event.target !== tooltip) show(active);
