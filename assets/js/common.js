@@ -1,5 +1,5 @@
 (function () {
-  const distributionMonitoringEndpoint = null;
+  const distributionMonitoringEndpoint = "https://moss.dev.dbpedia.link/sparql";
   const DOMAIN_COLORS = {
     "Cross-domain": "#2d4b8f",
     "Geography & Environment": "#0f8fa6",
