@@ -27,6 +27,9 @@ function monitoringRows(query, state) {
   const version = group + '/a/2026-12-01';
   const files = ['first', 'second', 'third'];
   const complete = { complete: literal('1') };
+  if (query.includes('SELECT DISTINCT ?version ?complete')) {
+    return state === 'empty' ? [complete] : [{ version: uri(version) }, complete];
+  }
   if (query.includes('?group ?artifact ?version ?label')) {
     return state === 'empty' ? [{ group: uri(group) }, complete] :
       [{ group: uri(group), artifact: uri(group + '/a'), version: uri(version), label: literal('2026-12-01') }, complete];

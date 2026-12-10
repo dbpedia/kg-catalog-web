@@ -1,6 +1,7 @@
 (function () {
   const { isIndividualKg } = window.KGUtils;
   const databus = "https://databus.dbpedia.org/sparql";
+  const catalog = "https://databus.dbpedia.org/knowledge-graph-catalog";
   const moss = "https://moss.dev.dbpedia.link/sparql";
   const inventoryPrefixes = `PREFIX db: <https://dataid.dbpedia.org/databus#>
 PREFIX dcat: <http://www.w3.org/ns/dcat#>
@@ -64,26 +65,40 @@ ORDER BY ASC(BOUND(?complete))`;
   }
 
   async function latestVersions(group) {
-    const rows = await queryRows(databus, inventoryPrefixes, "?group ?artifact ?version ?label", `
-      VALUES ?group { ${iri(group)} }
-      ?group a db:Group .
-      OPTIONAL {
-        ?version a db:Version ; db:group ?group .
-        OPTIONAL { ?version db:artifact ?artifact }
-        OPTIONAL { ?version dct:hasVersion ?label }
-      }`);
+    const [rows, accountRows] = await Promise.all([
+      queryRows(databus, inventoryPrefixes, "?group ?artifact ?version ?label", `
+        VALUES ?group { ${iri(group)} }
+        ?group a db:Group ; db:account ${iri(catalog)} .
+        OPTIONAL {
+          ?version a db:Version ; db:group ?group .
+          OPTIONAL { ?version db:artifact ?artifact }
+          OPTIONAL { ?version dct:hasVersion ?label }
+        }`),
+      // A newer release with a missing group link would be invisible in the group query.
+      queryRows(databus, inventoryPrefixes, "?version", `
+        ?version a db:Version ; db:account ${iri(catalog)} .
+        FILTER (STRSTARTS(STR(?version), ${JSON.stringify(group + "/")}))
+      `)
+    ]);
     if (!rows.length) throw new Error("Missing registered KG");
     const artifacts = new Map();
+    const grouped = new Set();
     for (const row of rows) {
       if (!row.version) continue;
       const artifact = row.artifact?.value, version = row.version.value, label = row.label?.value;
-      if (row.artifact?.type !== "uri" || row.version.type !== "uri" || row.label?.type !== "literal" ||
+      if (row.artifact?.type !== "uri" || row.version.type !== "uri" ||
+          !["literal", "typed-literal"].includes(row.label?.type) ||
           artifact.slice(0, artifact.lastIndexOf("/")) !== group ||
           version.slice(0, version.lastIndexOf("/")) !== artifact) throw new Error("Incomplete release identity");
       if (!artifacts.has(artifact)) artifacts.set(artifact, new Map());
       const versions = artifacts.get(artifact);
       if (versions.has(version) && versions.get(version) !== label) throw new Error("Conflicting version labels");
       versions.set(version, label);
+      grouped.add(version);
+    }
+    if (grouped.size !== accountRows.length || accountRows.some((row) =>
+      row.version?.type !== "uri" || !grouped.has(row.version.value))) {
+      throw new Error("Inconsistent catalog version inventory");
     }
     return Array.from(artifacts.values(), (versions) => {
       if (versions.size === 1) return versions.keys().next().value;
@@ -106,6 +121,7 @@ ORDER BY ASC(BOUND(?complete))`;
       }`);
     const seen = new Set();
     const registrations = new Map();
+    const byIdentity = new Map();
     for (const row of rows) {
       const version = row.version?.value;
       if (!versions.includes(version)) throw new Error("Unexpected release inventory");
@@ -118,21 +134,21 @@ ORDER BY ASC(BOUND(?complete))`;
       registration.unavailable = row.distribution.type !== "uri" || !distribution.startsWith(version + "#") ||
         row.file?.type !== "uri" || !file.startsWith(version + "/") || row.source?.type !== "uri" ||
         Boolean(row.sha && row.sha.type !== "literal" && row.sha.type !== "typed-literal");
-      if (registrations.has(key)) registrations.get(key).unavailable = true;
-      else registrations.set(key, registration);
-    }
-    if (seen.size !== versions.length) throw new Error("Missing release inventory");
-    const byIdentity = new Map();
-    for (const registration of registrations.values()) {
+      const current = registrations.get(key) || registration;
+      if (current !== registration) current.unavailable = true;
+      else registrations.set(key, current);
+      // Check every candidate, even when another row already made its part ambiguous.
       for (const field of ["file", "source"]) {
-        if (!registration[field]) continue;
-        const key = JSON.stringify([registration.version, field, registration[field]]);
-        if (byIdentity.has(key)) {
-          byIdentity.get(key).unavailable = true;
-          registration.unavailable = true;
-        } else byIdentity.set(key, registration);
+        if (row[field]?.type !== "uri") continue;
+        const identity = JSON.stringify([version, field, row[field].value]);
+        const prior = byIdentity.get(identity);
+        if (prior && prior !== current) {
+          prior.unavailable = true;
+          current.unavailable = true;
+        } else if (!prior) byIdentity.set(identity, current);
       }
     }
+    if (seen.size !== versions.length) throw new Error("Missing release inventory");
     return [...registrations.values()];
   }
 

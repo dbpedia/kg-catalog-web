@@ -50,7 +50,7 @@ test('selects latest per artifact and retains independent UTC dates and prior co
   assert.equal(summary.integrity.lastDate, '2026-11-28');
   assert.deepEqual(summary.integrity.previousComparisons.match,
     { count: 1, firstDate: '2026-11-23', lastDate: '2026-11-23' });
-  assert.equal(calls.filter(({ moss }) => !moss).length, 2);
+  assert.equal(calls.filter(({ moss }) => !moss).length, 3);
   for (const { query } of calls.filter(({ moss }) => moss)) assert.doesNotMatch(query, /demo\/a\/v2/);
 });
 
@@ -70,10 +70,60 @@ test('does not inherit results when a URL, file, or checksum changes', async () 
 
 test('ambiguous and mixed version schemes cannot establish coverage', async () => {
   for (const [segment, label] of [['v10.0', 'v10.0'], ['2026-11', '2026-11'], ['bad', '2026-02-30']]) {
-    const { load } = setup({ extra: `<demo/a/${segment}> a db:Version ; db:group <demo> ;
+    const { load } = setup({ extra: `<demo/a/${segment}> a db:Version ; db:account catalog: ; db:group <demo> ;
       db:artifact <demo/a> ; dct:hasVersion "${label}" .` });
     assert.deepEqual(await load(), { state: 'unavailable', total: null });
   }
+});
+
+test('rejects a newer account version with no group link before using the older checks', async () => {
+  const { load, calls } = setup({ extra: `
+    <demo/a/v11> a db:Version ; db:account catalog: ; db:artifact <demo/a> ;
+      dct:hasVersion "v11" ; dcat:distribution <demo/a/v11#one> .
+    <demo/a/v11#one> db:file <demo/a/v11/one> ; dcat:downloadURL ex:new .
+  ` });
+  assert.deepEqual(await load(), { state: 'unavailable', total: null });
+  assert.equal(calls.some(({ moss }) => moss), false);
+});
+
+test('rejects group versions missing from the account inventory', async () => {
+  const data = fixture.replace('<demo/a/v10> a db:Version ; db:account catalog: ;', '<demo/a/v10> a db:Version ;');
+  assert.deepEqual(await setup({ data }).load(), { state: 'unavailable', total: null });
+});
+
+test('validates collisions against every candidate regardless of result order', async () => {
+  const extra = `
+    <demo/a/v10> dcat:distribution <demo/a/v10#conflict> .
+    <demo/a/v10#conflict> db:file <demo/a/v10/other>, <demo/a/v10/two> ;
+      dcat:downloadURL ex:aaa, ex:one .
+  `;
+  const forward = await setup({ extra }).load();
+  const reversed = await setup({ extra, respond: (results) => {
+    const data = results();
+    const rows = data.results.bindings;
+    data.results.bindings = rows.slice(0, -1).reverse().concat(rows.at(-1));
+    return Response.json(data);
+  } }).load();
+  assert.deepEqual(forward, reversed);
+  assert.equal(forward.total, 4);
+  assert.equal(forward.access.unavailable, 3);
+  assert.equal(forward.access.checked, 0);
+  assert.equal(forward.access.unchecked, 1);
+});
+
+test('legacy typed-literal version labels select the same release as literal bindings', async () => {
+  const literal = await setup().load();
+  const typed = await setup({ respond: (results, moss) => {
+    const data = results();
+    if (!moss) {
+      for (const row of data.results.bindings) {
+        if (row.label) row.label = { ...row.label, type: 'typed-literal', datatype: 'http://www.w3.org/2001/XMLSchema#string' };
+      }
+    }
+    return Response.json(data);
+  } }).load();
+  assert.equal(literal.state, 'ready');
+  assert.deepEqual(typed, literal);
 });
 
 test('empty inventory, broken inventory, and incomplete MOSS batches stay distinct', async () => {
@@ -105,10 +155,10 @@ test('empty inventory, broken inventory, and incomplete MOSS batches stay distin
 
 test('accepts a calendar release with dot and dash separators for the same scheme', async () => {
   const data = prefixes + `
-    <demo> a db:Group .
-    <demo/a/older> a db:Version ; db:group <demo> ; db:artifact <demo/a> ; dct:hasVersion "2025-12-30" ;
+    <demo> a db:Group ; db:account catalog: .
+    <demo/a/older> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/a> ; dct:hasVersion "2025-12-30" ;
       dcat:distribution <demo/a/older#one> .
-    <demo/a/latest> a db:Version ; db:group <demo> ; db:artifact <demo/a> ; dct:hasVersion "2026.01.01" .
+    <demo/a/latest> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/a> ; dct:hasVersion "2026.01.01" .
   `;
   assert.deepEqual(await setup({ data }).load(), { state: 'empty', total: 0 });
 });

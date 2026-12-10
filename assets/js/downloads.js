@@ -169,7 +169,9 @@ ORDER BY ASC(BOUND(?complete)) ?kg DESC(?bucket != ?kg)`;
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && active) hide();
     });
-    window.addEventListener("scroll", () => { if (active) show(active); }, true);
+    window.addEventListener("scroll", (event) => {
+      if (active && event.target !== tooltip) show(active);
+    }, true);
     window.addEventListener("resize", () => { if (active) show(active); });
   });
 })();

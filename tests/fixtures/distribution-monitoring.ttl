@@ -4,15 +4,16 @@
 @prefix mon: <https://kg-catalog.dbpedia.org/ns/monitoring#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix ex: <https://example.org/> .
+@prefix catalog: <https://databus.dbpedia.org/knowledge-graph-catalog> .
 @base <https://databus.dbpedia.org/knowledge-graph-catalog/> .
 
-<demo> a db:Group .
-<empty> a db:Group .
-<demo/a/v2> a db:Version ; db:group <demo> ; db:artifact <demo/a> ;
+<demo> a db:Group ; db:account catalog: .
+<empty> a db:Group ; db:account catalog: .
+<demo/a/v2> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/a> ;
     dct:hasVersion "v2" ; dcat:distribution <demo/a/v2#old> .
-<demo/a/v10> a db:Version ; db:group <demo> ; db:artifact <demo/a> ;
+<demo/a/v10> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/a> ;
     dct:hasVersion "v10" ; dcat:distribution <demo/a/v10#one>, <demo/a/v10#two> .
-<demo/b/rolling> a db:Version ; db:group <demo> ; db:artifact <demo/b> ;
+<demo/b/rolling> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/b> ;
     dct:hasVersion "rolling" ; dcat:distribution <demo/b/rolling#three> .
 
 <demo/a/v2#old> db:file <demo/a/v2/old> ; dcat:downloadURL ex:one .

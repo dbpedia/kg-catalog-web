@@ -53,12 +53,15 @@ test('fixture browser checks', async (t) => {
       const isMoss = url.host === 'moss.dev.dbpedia.link';
       if (isMoss ? failMoss : failDatabus) return route.fulfill({ status: 503, body: 'Fixture failure' });
       let rows;
-      if (query.includes('?group ?artifact ?version ?label') || query.includes('?version ?distribution ?file ?source ?sha') ||
+      if (query.includes('?group ?artifact ?version ?label') || query.includes('SELECT DISTINCT ?version ?complete') ||
+          query.includes('?version ?distribution ?file ?source ?sha') ||
           query.includes('PREFIX mon:')) {
         if (monitoringState === (isMoss ? 'moss-failure' : 'databus-failure')) {
           return route.fulfill({ status: 503, body: 'Monitoring fixture failure' });
         }
-        if (delayMonitoring) await new Promise((resolve) => { releaseMonitoring = resolve; });
+        if (delayMonitoring && query.includes('?group ?artifact ?version ?label')) {
+          await new Promise((resolve) => { releaseMonitoring = resolve; });
+        }
         rows = fixture.monitoringRows(query, monitoringState);
       } else if (query.includes('db:downloadCount')) {
         assert.equal(isMoss, false);
@@ -454,6 +457,34 @@ test('fixture browser checks', async (t) => {
       monitoringState = 'missing';
       delayMonitoring = false;
       releaseMonitoring?.();
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+  });
+
+  await t.test('monitoring tooltip can scroll without jumping in a short viewport', async () => {
+    try {
+      monitoringState = 'mixed';
+      await page.setViewportSize({ width: 320, height: 180 });
+      await page.goto(baseUrl + '/kg.html?id=normal');
+      const trigger = page.locator('#profile-monitoring-integrity [aria-describedby]');
+      await trigger.evaluate((element) => {
+        element.scrollIntoView({ block: 'center' });
+        element.focus({ preventScroll: true });
+      });
+      const tooltip = page.locator('#monitoring-tooltip-integrity');
+      assert.equal(await tooltip.isVisible(), true);
+      const scroll = await tooltip.evaluate(async (element) => {
+        element.scrollTop = 30;
+        const immediate = element.scrollTop;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { immediate, afterScroll: element.scrollTop };
+      });
+      assert.ok(scroll.immediate > 0, 'Fixture must overflow the tooltip');
+      assert.equal(scroll.afterScroll, scroll.immediate);
+      await page.keyboard.press('Escape');
+      assert.equal(await tooltip.isVisible(), false);
+    } finally {
+      monitoringState = 'missing';
       await page.setViewportSize({ width: 1280, height: 720 });
     }
   });
