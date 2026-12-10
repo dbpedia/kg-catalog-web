@@ -1,4 +1,5 @@
 (function () {
+  const distributionMonitoringEndpoint = null;
   const DOMAIN_COLORS = {
     "Cross-domain": "#2d4b8f",
     "Geography & Environment": "#0f8fa6",
@@ -242,6 +243,7 @@
   }
 
   window.KGUtils = {
+    distributionMonitoringEndpoint,
     CATALOG_URI,
     SIZE_DESCRIPTION,
     isIndividualKg,

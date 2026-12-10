@@ -98,32 +98,52 @@ ORDER BY ASC(BOUND(?complete)) ?kg DESC(?bucket != ?kg)`;
   window.KGUtils.loadDownloadCounts = loadDownloadCounts;
 
   document.addEventListener("DOMContentLoaded", () => {
-    const tooltip = document.createElement("div");
-    tooltip.id = "download-tooltip";
-    tooltip.setAttribute("role", "tooltip");
-    tooltip.textContent = "Counts Databus file redirects across all registered versions. Direct provider downloads are excluded.";
-    tooltip.hidden = true;
-    document.body.append(tooltip);
+    const downloadTooltip = document.createElement("div");
+    downloadTooltip.id = "download-tooltip";
+    downloadTooltip.className = "metadata-tooltip";
+    downloadTooltip.setAttribute("role", "tooltip");
+    downloadTooltip.textContent = "Counts Databus file redirects across all registered versions. Direct provider downloads are excluded.";
+    downloadTooltip.hidden = true;
+    document.body.append(downloadTooltip);
 
-    const selector = '[aria-describedby="download-tooltip"]';
     let active;
+    let tooltip;
+    function getTrigger(target) {
+      const trigger = target.closest("[aria-describedby]");
+      const description = trigger && document.getElementById(trigger.getAttribute("aria-describedby"));
+      return description?.classList.contains("metadata-tooltip") ? trigger : null;
+    }
+
     function show(trigger) {
+      if (active && active !== trigger) hide();
       active = trigger;
+      tooltip = document.getElementById(trigger.getAttribute("aria-describedby"));
       tooltip.hidden = false;
       const rect = trigger.getBoundingClientRect();
+      const height = document.documentElement.clientHeight;
+      if (rect.bottom <= 0 || rect.top >= height) {
+        hide();
+        return;
+      }
+      const above = Math.max(0, rect.top - 8);
+      const below = Math.max(0, height - rect.bottom - 8);
+      tooltip.style.maxHeight = "";
+      const placeAbove = tooltip.offsetHeight <= above || above >= below;
+      tooltip.style.maxHeight = (placeAbove ? above : below) + "px";
       const left = Math.min(rect.left, document.documentElement.clientWidth - tooltip.offsetWidth - 8);
       tooltip.style.left = Math.max(8, left) + "px";
-      const top = rect.top >= tooltip.offsetHeight + 8 ? rect.top - tooltip.offsetHeight : rect.bottom;
+      const top = placeAbove ? rect.top - tooltip.offsetHeight : rect.bottom;
       tooltip.style.top = top + "px";
     }
 
     function hide() {
       tooltip.hidden = true;
       active = null;
+      tooltip = null;
     }
 
     document.addEventListener("focusin", (event) => {
-      const trigger = event.target.closest(selector);
+      const trigger = getTrigger(event.target);
       if (trigger) show(trigger);
       else if (active) hide();
     });
@@ -131,18 +151,41 @@ ORDER BY ASC(BOUND(?complete)) ?kg DESC(?bucket != ?kg)`;
       if (active?.contains(event.target)) hide();
     });
     document.addEventListener("pointerover", (event) => {
-      const trigger = event.target.closest(selector);
+      if (event.pointerType === "touch") return;
+      const trigger = getTrigger(event.target);
       if (trigger && !trigger.contains(event.relatedTarget)) show(trigger);
     });
     document.addEventListener("pointerout", (event) => {
-      if (!active || active === document.activeElement) return;
+      if (event.pointerType === "touch" || !active || active.contains(document.activeElement)) return;
       if ((active.contains(event.target) || tooltip.contains(event.target)) &&
           !active.contains(event.relatedTarget) && !tooltip.contains(event.relatedTarget)) hide();
     });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && active) hide();
+    document.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "touch") return;
+      const trigger = getTrigger(event.target);
+      if (trigger) show(trigger);
+      else if (active && !tooltip.contains(event.target)) hide();
     });
-    window.addEventListener("scroll", () => { if (active) show(active); }, true);
+    document.addEventListener("keydown", (event) => {
+      if (!active) return;
+      if (event.key === "Escape") {
+        hide();
+        return;
+      }
+      if (!active.contains(event.target) || tooltip.scrollHeight <= tooltip.clientHeight ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const offsets = {
+        ArrowUp: -40, ArrowDown: 40,
+        PageUp: -tooltip.clientHeight, PageDown: tooltip.clientHeight,
+        Home: -tooltip.scrollHeight, End: tooltip.scrollHeight
+      };
+      if (!Object.hasOwn(offsets, event.key)) return;
+      event.preventDefault();
+      tooltip.scrollTop += offsets[event.key];
+    });
+    window.addEventListener("scroll", (event) => {
+      if (active && event.target !== tooltip) show(active);
+    }, true);
     window.addEventListener("resize", () => { if (active) show(active); });
   });
 })();

@@ -322,6 +322,94 @@ ORDER BY DESC(?lastModified)`;
       e(name) + '</strong> (' + e(KGUtils.formatNumber(leader.total)) + ' requests)</span>';
   }
 
+  const monitoringDate = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "UTC"
+  });
+  const monitoringOutcomes = {
+    readable: "readable", match: "matched", mismatch: "mismatched",
+    restricted: "restricted", notFound: "not found", timeout: "timed out",
+    incompleteTransfer: "incomplete transfer", unexpectedContent: "unexpected content",
+    throttled: "throttled", httpError: "HTTP error", networkError: "network error"
+  };
+
+  function monitoringDateRange(summary) {
+    if (!summary.firstDate) return "";
+    const first = monitoringDate.format(new Date(summary.firstDate));
+    const last = monitoringDate.format(new Date(summary.lastDate));
+    if (first === last) return first;
+    if (summary.firstDate.slice(0, 7) === summary.lastDate.slice(0, 7)) {
+      return Number(summary.firstDate.slice(8)) + "–" + last;
+    }
+    return first + " – " + last;
+  }
+
+  function monitoringResult(mode, status, tone, date, details) {
+    const tooltip = document.createElement("div");
+    tooltip.id = "monitoring-tooltip-" + mode;
+    tooltip.className = "metadata-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.hidden = true;
+    tooltip.textContent = details.join("\n");
+    document.body.append(tooltip);
+
+    const label = mode === "access" ? "Access checks" : "Integrity checks";
+    return '<span class="monitoring-tooltip-trigger" role="group" tabindex="0" aria-label="' +
+      e([label, status, date && date + " UTC"].filter(Boolean).join(". ")) + '" aria-describedby="' +
+      tooltip.id + '"><span class="monitoring-status monitoring-status--' + tone + '">' + e(status) +
+      ' <span class="monitoring-info" aria-hidden="true">ⓘ</span></span>' +
+      (date ? '<span class="monitoring-date">' + e(date) + "</span>" : "") + "</span>";
+  }
+
+  function renderMonitoringStats(result, mode) {
+    if (result?.state === "empty") {
+      return monitoringResult(mode, "No registered files", "neutral", "", ["The latest registered releases contain no files."]);
+    }
+    if (result?.state !== "ready") {
+      return monitoringResult(mode, "Monitoring unavailable", "neutral", "", ["The registered file inventory could not be verified."]);
+    }
+    const row = result[mode];
+    let status = "Partial coverage", tone = "partial";
+    if (row.unsuccessful) [status, tone] = ["Some checks unsuccessful", "failure"];
+    else if (row.unavailable === result.total) [status, tone] = ["Monitoring unavailable", "neutral"];
+    else if (row.unavailable) [status, tone] = ["Monitoring partly unavailable", "partial"];
+    else if (row.successful === result.total) [status, tone] = ["All files passed", "success"];
+    else if (!row.checked) [status, tone] = ["No checks recorded", "neutral"];
+
+    const number = KGUtils.formatNumber;
+    const details = [number(row.checked) + " of " + number(result.total) + " files checked"];
+    for (const [outcome, label] of Object.entries(monitoringOutcomes)) {
+      if (row.outcomes[outcome]) details.push(number(row.outcomes[outcome]) + " " + label);
+    }
+    if (row.unchecked) details.push(number(row.unchecked) + " unchecked");
+    if (row.unavailable) details.push(number(row.unavailable) + " unavailable");
+    const earlier = [];
+    if (mode === "integrity") {
+      for (const outcome of ["match", "mismatch"]) {
+        const comparison = row.previousComparisons[outcome];
+        if (comparison.count) {
+          earlier.push(number(comparison.count) + " earlier checksum " + outcome +
+            (comparison.count === 1 ? "" : "es") + " (" + monitoringDateRange(comparison) + " UTC)");
+        }
+      }
+    }
+    const date = monitoringDateRange(row);
+    return monitoringResult(mode, status, tone, date,
+      [details.join(" · "), ...(date ? ["Checked " + date + " UTC"] : []), ...earlier]);
+  }
+
+  async function loadProfileMonitoring(kgDatabusUri) {
+    let result;
+    try {
+      await import("./distribution-monitoring.js");
+      result = await KGUtils.loadDistributionMonitoring(kgDatabusUri);
+    } catch (error) {
+      console.error("Could not load profile monitoring:", error);
+    }
+    for (const mode of ["access", "integrity"]) {
+      document.getElementById("profile-monitoring-" + mode).innerHTML = renderMonitoringStats(result, mode);
+    }
+  }
+
   function renderRelatedGraphs(item, candidates) {
     document.getElementById("related-graphs").innerHTML = candidates
       .filter((x) => x.domain === item.domain && x.id !== item.id)
@@ -423,11 +511,14 @@ ORDER BY DESC(?lastModified)`;
       "<div>Maintainer(s)</div><div>" +
       maintainersText +
       "</div>" +
-      "<div>Databus KG download</div><div><a target=\"_blank\" rel=\"noopener\" href=\"" +
+      '<div class="databus-download-label">Databus KG download</div><div><a target="_blank" rel="noopener" href="' +
       e(item.kgDatabusUri || "") +
       "\">" +
       e(item.kgDatabusUri || "n/a") +
       "</a></div>" +
+      (KGUtils.distributionMonitoringEndpoint ?
+        '<div class="monitoring-label">Access checks</div><div class="monitoring-result" id="profile-monitoring-access" aria-live="polite">Loading…</div>' +
+        '<div class="monitoring-label">Integrity checks</div><div class="monitoring-result" id="profile-monitoring-integrity" aria-live="polite">Loading…</div>' : "") +
       "</div>" +
       "</article>" +
       '<aside class="card detail">' +
@@ -617,6 +708,7 @@ ORDER BY DESC(?lastModified)`;
 
       renderKG(item);
       renderRelatedGraphs(item, merged);
+      if (KGUtils.distributionMonitoringEndpoint) loadProfileMonitoring(item.kgDatabusUri);
       KGUtils.loadDownloadCounts([item.kgDatabusUri]).then((counts) => {
         document.getElementById("profile-download-count").innerHTML = renderDownloadStats(counts.get(item.kgDatabusUri));
       });

@@ -649,7 +649,7 @@ h1 {
   gap: 0.35rem;
 }
 
-#download-tooltip {
+.metadata-tooltip {
   position: fixed;
   z-index: 20;
   max-width: min(250px, calc(100vw - 16px));
@@ -658,13 +658,35 @@ h1 {
   background: #1a2333;
   color: #fff;
   font-size: 0.78rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
 }
 
-[aria-describedby="download-tooltip"]:focus-visible {
+[aria-describedby="download-tooltip"]:focus-visible,
+.monitoring-tooltip-trigger:focus-visible {
   outline: 2px solid var(--dbp-blue);
   outline-offset: 2px;
   border-radius: 2px;
 }
+
+.monitoring-tooltip-trigger {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.5rem;
+  cursor: help;
+}
+
+.monitoring-status { font-weight: normal; }
+.monitoring-status--success { color: #236043; }
+.monitoring-status--partial { color: #8a4904; }
+.monitoring-status--failure { color: #9c3434; }
+.monitoring-status--neutral,
+.monitoring-info,
+.monitoring-date { color: var(--text-soft); }
+.monitoring-info { font-size: 0.8em; }
+.monitoring-date { white-space: nowrap; }
 
 .download-count {
   display: inline-flex;
@@ -959,6 +981,26 @@ body[data-page="about"] .detail h2 {
 .kv div:nth-child(even) {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .kv .databus-download-label {
+    padding-inline-end: 0.5rem;
+  }
+
+  .kv .monitoring-label,
+  .kv .monitoring-result {
+    grid-column: 1 / -1;
+  }
+
+  .kv .monitoring-label {
+    border-bottom: 0;
+    padding-bottom: 0.2rem;
+  }
+
+  .kv .monitoring-result {
+    padding-top: 0;
+  }
 }
 
 .detail .lead p {
