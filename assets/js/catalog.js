@@ -1,6 +1,20 @@
 (function () {
   const SPARQL_DATABUS_ENDPOINT = "https://databus.dbpedia.org/sparql";
   const SPARQL_MOSS_ENDPOINT = "https://moss.dev.dbpedia.link/sparql";
+  const selectedIds = new Set();
+  const MAX_COMPARISON = 4;
+
+  function updateComparisonControls() {
+    const count = selectedIds.size;
+    document.getElementById("comparison-status").textContent =
+      count ? count + " of " + MAX_COMPARISON + " graphs selected." : "Select 2 to 4 graphs to compare.";
+    document.getElementById("open-comparison").disabled = count < 2;
+    document.getElementById("clear-comparison").disabled = count === 0;
+    document.querySelectorAll(".compare-choice").forEach((input) => {
+      input.checked = selectedIds.has(input.value);
+      input.disabled = count >= MAX_COMPARISON && !input.checked;
+    });
+  }
   const DOMAINS = [
     "Cross-domain",
     "Geography & Environment",
@@ -159,10 +173,13 @@ select ?kgDatabusUri ?size ?domain where {
           '<a class="btn secondary" href="kg.html?id=' +
           encodeURIComponent(item.id) +
           '">Open profile</a>' +
+          '<label class="compare-choice-label"><input type="checkbox" class="compare-choice" value="' +
+          e(item.id) + '"> Compare <span class="visually-hidden">' + e(item.name) + '</span></label>' +
           "</article>"
         );
       })
       .join("");
+    updateComparisonControls();
   }
 
   function syncWithQueryParams() {
@@ -253,6 +270,23 @@ select ?kgDatabusUri ?size ?domain where {
 
   document.addEventListener("DOMContentLoaded", async function () {
     const root = document.getElementById("catalog-list");
+    root.addEventListener("change", function (event) {
+      const input = event.target;
+      if (!input.matches(".compare-choice")) return;
+      if (input.checked && selectedIds.size < MAX_COMPARISON) selectedIds.add(input.value);
+      else selectedIds.delete(input.value);
+      updateComparisonControls();
+    });
+    document.getElementById("clear-comparison").addEventListener("click", function () {
+      selectedIds.clear();
+      updateComparisonControls();
+    });
+    document.getElementById("open-comparison").addEventListener("click", function () {
+      if (selectedIds.size < 2) return;
+      const params = new URLSearchParams();
+      selectedIds.forEach((id) => params.append("id", id));
+      window.location.href = "compare.html?" + params.toString();
+    });
     root.innerHTML = '<div class="card" style="padding:1rem;">Loading catalog...</div>';
     syncWithQueryParams();
 

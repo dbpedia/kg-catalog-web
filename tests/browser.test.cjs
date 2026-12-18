@@ -61,7 +61,13 @@ test('fixture browser checks', async (t) => {
       const isMoss = url.host === 'moss.dev.dbpedia.link';
       if (isMoss ? failMoss : failDatabus) return route.fulfill({ status: 503, body: 'Fixture failure' });
       let rows;
-      if (isMonitoringQuery(query)) {
+      if (query.includes('SELECT DISTINCT ?kg ?title ?description ?modified ?license')) {
+        rows = ['normal', 'small'].map((id) => ({ kg: { value: fixture.base + '/' + id },
+          title: fixture.literal(id), description: fixture.literal('Description ' + id) }));
+      } else if (query.includes('SELECT ?kg ?size ?domain ?keyword ?endpoint ?maintainer ?homepage')) {
+        rows = [{ kg: { value: fixture.base + '/normal' }, size: fixture.literal('2500000000'),
+          keyword: fixture.literal('RDF') }];
+      } else if (isMonitoringQuery(query)) {
         if (monitoringState === (isMoss ? 'moss-failure' : 'databus-failure')) {
           return route.fulfill({ status: 503, body: 'Monitoring fixture failure' });
         }
@@ -264,6 +270,22 @@ test('fixture browser checks', async (t) => {
     await page.reload();
     await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
     assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+  });
+
+  await t.test('compare selected graphs and show unavailable metadata on service failure', async () => {
+    await page.goto(baseUrl + '/catalog.html');
+    await page.getByRole('checkbox', { name: 'Compare Normal <KG>' }).check();
+    await page.getByRole('checkbox', { name: 'Compare small' }).check();
+    await page.getByRole('button', { name: 'Compare graphs' }).click();
+    await page.getByRole('table', { name: '' }).waitFor();
+    assert.match(await page.locator('.comparison-table').textContent(), /Description normal/);
+    assert.match(await page.locator('.comparison-table').textContent(), /Not provided/);
+    failMoss = true;
+    try {
+      await page.reload();
+      await page.getByText('Some metadata services could not be reached.', { exact: false }).waitFor();
+      assert.match(await page.locator('.comparison-table').textContent(), /Unavailable/);
+    } finally { failMoss = false; }
   });
 
   await t.test('profile counts match the homepage and related graphs preserve the open, focused explanation', async () => {
