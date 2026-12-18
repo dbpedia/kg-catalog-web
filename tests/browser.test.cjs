@@ -94,6 +94,9 @@ test('fixture browser checks', async (t) => {
           }));
         });
         rows.push({ complete: fixture.literal('1') });
+      } else if (query.includes('COUNT(DISTINCT ?version) AS ?releases')) {
+        rows = [{ kg: { value: fixture.base + '/normal' },
+          releases: fixture.literal('13') }];
       } else if (query.includes('SELECT ?totalBytes')) {
         assert.equal(isMoss, true);
         assert.match(query, /<https:\/\/databus.dbpedia.org\/knowledge-graph-catalog> dcat:byteSize/);
@@ -128,6 +131,11 @@ test('fixture browser checks', async (t) => {
     return route.fulfill({ body: '', status: 200 });
   };
   await page.route('**/*', routeFixture);
+
+  await t.test('catalog displays dated release frequency', async () => {
+    await page.goto(baseUrl + '/catalog.html');
+    await page.getByText('Release frequency: Frequent (13 dated releases in 180 days)').waitFor();
+  });
 
   await t.test('homepage loading, total, rankings, aggregate exclusion and visualization', async () => {
     delayTotal = true;
