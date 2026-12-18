@@ -71,52 +71,28 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Open <http://127.0.0.1:8000/>. Live pages need MOSS and Databus access.
 
-Distribution monitoring on KG profiles is off by default. In
-`assets/js/common.js`, `distributionMonitoringEndpoint = null` suppresses the
-Access checks and Integrity checks rows and skips all monitoring queries.
-Existing metadata and download counts still load as usual.
+The browser suite exercises both enabled and disabled distribution monitoring by
+replacing the endpoint setting in its in-memory fixture. The public configuration
+is defined in `assets/js/common.js`.
 
-To preview monitoring locally, set `distributionMonitoringEndpoint` to
-`"https://moss.dev.dbpedia.link/sparql"` in your local checkout and reload the KG
-profile. Keep that setting local. The browser fixtures enable monitoring in
-their own local server and mock the endpoint.
+### Test tooling
 
-To roll out monitoring, first obtain approval for production and verify that
-the production MOSS SPARQL endpoint serves the monitoring data contract with
-anonymous browser access and CORS. Set `distributionMonitoringEndpoint` to that
-approved endpoint in the rollout change. GitHub Pages publishes from the root
-of `main`, so merging that change enables monitoring on the public site.
-
-Run the dependency-free shared-logic tests with Node 20 or newer:
+Use Node 20 or newer. Dependencies under `tests/` are for development only.
 
 ```sh
-node --test tests/size-metrics.test.cjs
+npm ci --prefix tests
+npm --prefix tests run setup:chromium
+npm --prefix tests run test:unit
+npm --prefix tests run test:rdf
+npm --prefix tests run test:browser
+npm --prefix tests run test:screenshots
 ```
 
-Run the download-count query against a local RDF fixture with Oxigraph (test tooling only):
+The browser suite serves local assets and mocked service responses through
+Playwright routing. It needs no loopback listener or live services. The
+screenshot command runs the browser suite and writes desktop and narrow screen
+images to `tests/screenshots/`. Chromium installation requires network access.
+The manual static preview above remains available.
 
-```sh
-npm install --prefix /tmp/kg-catalog-test-tools oxigraph@0.5.2
-OXIGRAPH_MODULE=/tmp/kg-catalog-test-tools/node_modules/oxigraph node --test tests/download-counts.test.cjs
-```
-
-The optional browser tests use Playwright and D3 as **test tooling only**. Install
-them outside the repository, keeping the website dependency-free:
-
-```sh
-npm install --prefix /tmp/kg-catalog-test-tools playwright@1.65.1 d3@7.8.5
-PLAYWRIGHT_BROWSERS_PATH=/tmp/kg-catalog-test-tools/browsers \
-  node /tmp/kg-catalog-test-tools/node_modules/playwright/cli.js install chromium
-PLAYWRIGHT_BROWSERS_PATH=/tmp/kg-catalog-test-tools/browsers \
-PLAYWRIGHT_MODULE=/tmp/kg-catalog-test-tools/node_modules/playwright \
-D3_TEST_PATH=/tmp/kg-catalog-test-tools/node_modules/d3/dist/d3.min.js \
-  node --test tests/browser.test.cjs
-```
-
-Browser tests start and stop their own localhost server and mock all external
-requests. Fixtures cover normal/zero/missing/invalid/conflicting values,
-duplicate metadata joins, catalog-resource exclusion, endpoint failures, sorting,
-rankings, visualization tooltips, profile navigation and reloads, prototype-property
-and ordinary unknown IDs, related-KG domain constraints, 320/375/1280px layouts,
-and keyboard/touch access to the volume explanation.
-They do not verify live production metadata or replace screen-reader testing.
+Fixture checks do not verify live production metadata or replace screen reader
+testing.

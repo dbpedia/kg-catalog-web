@@ -3,7 +3,6 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const fixture = require('./fixtures/catalog.cjs');
 const d3Path = process.env.D3_TEST_PATH || path.join(path.dirname(require.resolve('d3')), '../dist/d3.min.js');
@@ -13,22 +12,7 @@ function eventually(page, fn, arg) { return page.waitForFunction(fn, arg); }
 
 test('fixture browser checks', async (t) => {
   let monitoringEnabled = false;
-  const server = http.createServer((req, res) => {
-    const file = path.join(root, new URL(req.url, 'http://localhost').pathname.replace(/^\//, '') || 'index.html');
-    fs.readFile(file, (err, content) => {
-      if (err) { res.writeHead(404); res.end(); return; }
-      const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
-      res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
-      if (monitoringEnabled && file === path.join(root, 'assets/js/common.js')) {
-        content = content.toString().replace('const distributionMonitoringEndpoint = null;',
-          'const distributionMonitoringEndpoint = "https://moss.dev.dbpedia.link/sparql";');
-      }
-      res.end(content);
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const baseUrl = 'http://127.0.0.1:' + server.address().port;
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = 'http://kg-catalog.test';
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -122,7 +106,23 @@ test('fixture browser checks', async (t) => {
       }
       return route.fulfill({ json: { results: { bindings: rows } } });
     }
-    if (url.origin === baseUrl) return route.continue();
+    if (url.origin === baseUrl) {
+      const relative = decodeURIComponent(url.pathname).replace(/^\//, '') || 'index.html';
+      const file = path.resolve(root, relative);
+      if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        return route.fulfill({ status: 404, body: 'Not found' });
+      }
+      const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
+      let content = fs.readFileSync(file);
+      if (file === path.join(root, 'assets/js/common.js')) {
+        content = content.toString().replace(
+          /const distributionMonitoringEndpoint = [^;]+;/,
+          monitoringEnabled ? 'const distributionMonitoringEndpoint = "https://moss.dev.dbpedia.link/sparql";'
+            : 'const distributionMonitoringEndpoint = null;'
+        );
+      }
+      return route.fulfill({ status: 200, contentType: types[path.extname(file)] || 'application/octet-stream', body: content });
+    }
     if (url.pathname.endsWith('/d3.min.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(d3Path, 'utf8') });
     // No third-party network traffic during tests (fonts, logo).
     return route.fulfill({ body: '', status: 200 });
@@ -488,6 +488,7 @@ test('fixture browser checks', async (t) => {
       monitoringState = 'mixed';
       await page.setViewportSize({ width: 320, height: 180 });
       await page.goto(baseUrl + '/kg.html?id=normal');
+      await eventually(page, () => document.querySelector('#profile-monitoring-integrity')?.textContent.includes('Some checks unsuccessful'));
       const trigger = page.locator('#profile-monitoring-integrity [aria-describedby]');
       await trigger.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       await trigger.focus();
