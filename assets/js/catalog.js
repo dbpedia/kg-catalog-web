@@ -87,6 +87,7 @@ select ?kgDatabusUri ?size ?domain where {
 
   function labelizeDomain(value) {
     const segment = extractLastSegment(value);
+    if (!segment) return "";
     if (segment.toLowerCase() === "cross-domain") return "Cross-domain";
     const label = labelizeId(segment);
     return DOMAINS.includes(label) ? label : label;
@@ -247,27 +248,41 @@ select ?kgDatabusUri ?size ?domain where {
         .filter(Boolean);
     } catch (error) {
       console.error("Could not load browse catalog data from Databus:", error);
-      return [];
+      throw error;
     }
   }
 
-  document.addEventListener("DOMContentLoaded", async function () {
+  document.addEventListener("DOMContentLoaded", function () {
     const root = document.getElementById("catalog-list");
-    root.innerHTML = '<div class="card" style="padding:1rem;">Loading catalog...</div>';
     syncWithQueryParams();
-
-    const data = await loadCatalogData();
+    let data = null;
 
     const run = function () {
+      if (data === null) return;
       const filtered = applyFilters(data, getFilters());
       renderCatalog(filtered);
     };
+
+    async function refresh() {
+      data = null;
+      document.getElementById("result-count").textContent = "";
+      root.innerHTML = '<div class="card" style="padding:1rem;">Loading catalog...</div>';
+      try {
+        data = await loadCatalogData();
+        run();
+      } catch {
+        document.getElementById("result-count").textContent = "Unavailable";
+        root.innerHTML = '<div class="card" style="padding:1rem;" role="alert">' +
+          'Could not load the catalog. <button type="button" id="retry-catalog">Retry</button></div>';
+        document.getElementById("retry-catalog").addEventListener("click", refresh);
+      }
+    }
 
     ["domain", "sort"].forEach((id) => {
       document.getElementById(id).addEventListener("input", run);
       document.getElementById(id).addEventListener("change", run);
     });
 
-    run();
+    refresh();
   });
 })();
