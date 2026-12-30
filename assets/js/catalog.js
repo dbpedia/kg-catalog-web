@@ -41,11 +41,11 @@ WHERE {
   ?kg dct:title ?kgTitle .
 
   ?version databus:group ?kg ;
-           dct:modified ?lastModified ;
-           dct:license ?license .
+           dct:modified ?lastModified .
+  OPTIONAL { ?version dct:license ?license . }
 
 }
-GROUP BY ?kg ?kgTitle ?license ?lastModified
+GROUP BY ?kg ?kgTitle ?license ?lastModified ?addedAt
 ORDER BY DESC(?kgTitle)`;
 
   const SPARQL_MOSS_METADATA_QUERY = `PREFIX databus: <https://dataid.dbpedia.org/databus#>
@@ -133,10 +133,13 @@ select ?kgDatabusUri ?size ?domain where {
     root.innerHTML = list
       .map((item) => {
         const domainLabel = item.domainLabel || "Domain not specified";
-        const licenseInfo = KGUtils.formatLicenseInfo(item.license);
-        const licenseHtml = licenseInfo.href
-          ? '<a href="' + e(licenseInfo.href) + '" target="_blank" rel="noopener">' + e(licenseInfo.label) + "</a>"
-          : e(licenseInfo.label);
+        const licenseHtml = (item.licenses.length ? item.licenses : [""])
+          .map((license) => {
+            const info = KGUtils.formatLicenseInfo(license);
+            return info.href
+              ? '<a href="' + e(info.href) + '" target="_blank" rel="noopener">' + e(info.label) + "</a>"
+              : e(info.label);
+          }).join(", ");
 
         return (
           '<article class="kg-card card">' +
@@ -223,28 +226,33 @@ select ?kgDatabusUri ?size ?domain where {
         loadMossMetadataMap()
       ]);
 
-      return rows
-        .map((row) => {
-          const kgUri = row.kg && row.kg.value ? row.kg.value : "";
-          const id = extractLastSegment(kgUri);
-          if (!id || !KGUtils.isIndividualKg(kgUri)) return null;
+      const graphs = new Map();
+      for (const row of rows) {
+        const kgUri = row.kg?.value || "";
+        const id = extractLastSegment(kgUri);
+        if (!id || !KGUtils.isIndividualKg(kgUri)) continue;
 
+        if (!graphs.has(kgUri)) {
           const mossMetadata = mossMetadataById[id] || { domains: [], sizeBytes: null };
           const domains = mossMetadata.domains || [];
-          return {
+          graphs.set(kgUri, {
             id,
-            name: row.kgTitle && row.kgTitle.value ? row.kgTitle.value : labelizeId(id),
-            lastUpdated: row.lastModified && row.lastModified.value ? row.lastModified.value : "",
-            addedAt: row.addedAt && row.addedAt.value ? row.addedAt.value : "",
-            license: row.license && row.license.value ? row.license.value : "",
+            name: row.kgTitle?.value || labelizeId(id),
+            lastUpdated: row.lastModified?.value || "",
+            addedAt: row.addedAt?.value || "",
+            licenses: [],
             sizeBytes: mossMetadata.sizeBytes,
             kgUri,
             domains,
             domain: domains[0] || "",
             domainLabel: domains.join(", ")
-          };
-        })
-        .filter(Boolean);
+          });
+        }
+        const licenses = graphs.get(kgUri).licenses;
+        const license = row.license?.value;
+        if (license && !licenses.includes(license)) licenses.push(license);
+      }
+      return [...graphs.values()];
     } catch (error) {
       console.error("Could not load browse catalog data from Databus:", error);
       return [];
