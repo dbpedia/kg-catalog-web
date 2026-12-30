@@ -109,9 +109,9 @@ select ?kgDatabusUri ?size ?domain where {
     if (filters.sort === "size") {
       list.sort(KGUtils.compareSizes);
     } else if (filters.sort === "recent") {
-      list.sort((a, b) => KGUtils.daysSince(a.lastUpdated) - KGUtils.daysSince(b.lastUpdated));
+      list.sort((a, b) => KGUtils.compareDatesDescending(a.lastUpdated, b.lastUpdated));
     } else if (filters.sort === "added") {
-      list.sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt));
+      list.sort((a, b) => KGUtils.compareDatesDescending(a.addedAt, b.addedAt));
     } else {
       list.sort((a, b) => a.name.localeCompare(b.name));
     }

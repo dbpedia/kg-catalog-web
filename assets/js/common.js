@@ -130,6 +130,14 @@
     return formatNumber(b) + " B";
   }
 
+  function compareDatesDescending(a, b) {
+    const first = Date.parse(a);
+    const second = Date.parse(b);
+    if (!Number.isFinite(first)) return Number.isFinite(second) ? 1 : 0;
+    if (!Number.isFinite(second)) return -1;
+    return second - first;
+  }
+
   function daysSince(dateText) {
     const t = Date.parse(dateText);
     if (Number.isNaN(t)) return 99999;
@@ -257,6 +265,7 @@
     formatCompact,
     formatBytes,
     daysSince,
+    compareDatesDescending,
     formatRelative,
     formatDateTime,
     formatLicenseInfo,

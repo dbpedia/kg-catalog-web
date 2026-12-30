@@ -438,12 +438,12 @@ ORDER BY DESC(?lastModified)`;
 
   function renderLatest(data) {
     const root = document.getElementById("latest-list");
-    const withDates = data.filter((item) => item.lastUpdated);
+    const withDates = data.filter((item) => Number.isFinite(Date.parse(item.lastUpdated)));
     if (!withDates.length) {
       root.innerHTML = '<li class="list-item"><div class="meta">No update dates are available from the Databus query.</div></li>';
       return;
     }
-    const sorted = withDates.sort((a, b) => KGUtils.daysSince(a.lastUpdated) - KGUtils.daysSince(b.lastUpdated)).slice(0, 10);
+    const sorted = withDates.sort((a, b) => KGUtils.compareDatesDescending(a.lastUpdated, b.lastUpdated)).slice(0, 10);
     root.innerHTML = sorted
       .map((item, i) => {
         return (
@@ -469,8 +469,8 @@ ORDER BY DESC(?lastModified)`;
     if (!root) return;
 
     const sorted = data
-      .filter((item) => item.addedAt)
-      .sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt))
+      .filter((item) => Number.isFinite(Date.parse(item.addedAt)))
+      .sort((a, b) => KGUtils.compareDatesDescending(a.addedAt, b.addedAt))
       .slice(0, 5);
 
     if (!sorted.length) {

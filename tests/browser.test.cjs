@@ -34,6 +34,8 @@ test('fixture browser checks', async (t) => {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  let catalogDateRows = null;
+  let homepageDateRows = null;
   let totalValues = ['2500000000'];
   let failMoss = false;
   let failDatabus = false;
@@ -118,7 +120,11 @@ test('fixture browser checks', async (t) => {
       } else if (query.includes('updatedKGs')) {
         rows = [{ updatedKGs: fixture.literal('2') }];
       } else {
-        rows = fixture.databus;
+        if (homepageDateRows && query.includes('SELECT ?kg ?kgTitle (MAX(?modified) AS ?lastModified)')) {
+          rows = homepageDateRows;
+        } else {
+          rows = catalogDateRows && query.includes("MIN(?issued) AS ?addedAt") ? catalogDateRows : fixture.databus;
+        }
       }
       return route.fulfill({ json: { results: { bindings: rows } } });
     }
@@ -264,6 +270,39 @@ test('fixture browser checks', async (t) => {
     await page.reload();
     await eventually(page, () => document.querySelector('#kg-root h1')?.textContent === 'Normal <KG>');
     assert.match(await page.locator('.kv').textContent(), /2\.5 GB/);
+  });
+
+  await t.test('catalog date sorts use exact timestamps and place unknown dates last', async () => {
+    const row = (id, date) => ({
+      kg: { value: fixture.base + '/' + id }, kgTitle: fixture.literal(id),
+      ...(date ? { lastModified: fixture.literal(date), addedAt: fixture.literal(date) } : {})
+    });
+    catalogDateRows = [row('missing'), row('older', '2026-11-27T08:00:00Z'),
+      row('newer', '2026-11-27T10:00:00Z'), row('invalid', 'invalid')];
+    try {
+      for (const sort of ['updated', 'added']) {
+        await page.goto(baseUrl + '/catalog.html?sort=' + sort);
+        await eventually(page, () => document.querySelectorAll('.kg-card').length === 4);
+        const titles = await page.locator('.kg-card h3').allTextContents();
+        assert.deepEqual(titles.slice(0, 2), ['newer', 'older']);
+        assert.deepEqual(new Set(titles.slice(2)), new Set(['missing', 'invalid']));
+      }
+    } finally { catalogDateRows = null; }
+  });
+
+  await t.test('homepage latest updates rank by exact timestamps and omit unknown dates', async () => {
+    homepageDateRows = [
+      ['normal', '2026-11-27T08:00:00Z'], ['small', '2026-11-27T10:00:00Z'],
+      ['invalid', 'invalid'], ['missing', '']
+    ].map(([id, date]) => ({ kg: { value: fixture.base + '/' + id }, kgTitle: fixture.literal(id),
+      ...(date ? { lastModified: fixture.literal(date) } : {}) }));
+    try {
+      await page.goto(baseUrl);
+      await page.locator('#latest-list a.name').first().waitFor();
+      const links = await page.locator('#latest-list a.name').evaluateAll((items) =>
+        items.map((item) => new URL(item.href).searchParams.get('id')));
+      assert.deepEqual(links, ['small', 'normal']);
+    } finally { homepageDateRows = null; }
   });
 
   await t.test('profile counts match the homepage and related graphs preserve the open, focused explanation', async () => {
