@@ -779,6 +779,79 @@ h1 {
   font-size: 0.84rem;
 }
 
+.comparison-selection,
+.compare-choice-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.comparison-selection {
+  flex-wrap: wrap;
+  margin-top: 0.8rem;
+}
+
+.comparison-selection p {
+  margin: 0;
+}
+
+.compare-choice-label {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.compare-choice {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--dbp-blue);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.comparison-scroll {
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+
+.comparison-table th,
+.comparison-table td {
+  border: 1px solid var(--line);
+  padding: 0.8rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.comparison-table th[scope="col"] {
+  min-width: 12rem;
+  background: #eef3fc;
+}
+
+.comparison-table th[scope="row"] {
+  min-width: 9rem;
+}
+
 .kg-grid {
   display: grid;
   grid-template-columns: 2fr 1fr;

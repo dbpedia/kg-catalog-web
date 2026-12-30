@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compare Knowledge Graphs | DBpedia KG Catalog</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html" aria-label="KG Catalog Home">
+        <img class="brand-dbpedia-logo" src="https://upload.wikimedia.org/wikipedia/commons/c/cf/DBpedia_logo.svg" alt="DBpedia">
+        <span class="brand-title">KG Catalog</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="index.html">Overview</a>
+        <a href="catalog.html">Browse</a>
+        <a href="submit.html">Add a KG</a>
+        <a href="download.html">Download</a>
+        <a href="about.html">About</a>
+      </nav>
+      <a class="nav-cta" href="https://databus.dbpedia.org/knowledge-graph-catalog" target="_blank" rel="noopener">Databus source</a>
+    </div>
+  </header>
+  <main>
+    <div class="container">
+      <section class="card catalog-panel">
+        <h1>Compare knowledge graphs</h1>
+        <p class="lead">Compare registered metadata for up to four graphs.</p>
+        <a class="btn secondary" href="catalog.html">Back to browse</a>
+      </section>
+      <div id="comparison-result" aria-live="polite"><p>Loading comparison…</p></div>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-row"><span>DBpedia KG Catalog</span><a href="catalog.html">Browse catalog</a></div>
+  </footer>
+  <script src="assets/js/common.js"></script>
+  <script src="assets/js/compare.js"></script>
+</body>
+</html>

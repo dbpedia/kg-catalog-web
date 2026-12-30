@@ -7,6 +7,7 @@ A static multi-page for a modern, interactive knowledge graph catalog.
 - `index.html`: landing page with overview statistics, top KGs, latest updates, and bubble visualization.
 - `catalog.html`: filterable browsing page for all catalog entries, with domain and sort controls.
 - `kg.html?id=<kg-id>`: dedicated profile page for each KG.
+- `compare.html?id=<kg-id>&id=<kg-id>`: side-by-side metadata for two to four KGs selected in Browse. The URL can be shared.
 - `submit.html`: instructions and checklist for adding a knowledge graph.
 - `download.html`: guidance for downloading one KG, one version, or the full catalog.
 - `about.html`: background, principles, and roadmap.
@@ -19,6 +20,9 @@ A static multi-page for a modern, interactive knowledge graph catalog.
 - `assets/js/index.js`: landing page rendering logic and live SPARQL-backed overview data.
 - `assets/js/catalog.js`: live Databus/Moss catalog loading, domain filtering, and sorting logic.
 - `assets/js/kg.js`: KG profile rendering logic and live metadata enrichment.
+- `assets/js/compare.js`: comparison page metadata loading and rendering.
+
+To explore comparison locally, open Browse, select two to four graphs and choose **Compare graphs**. Selections remain when changing filters on the Browse page. The comparison shows missing fields as “Not provided” and failed service requests as “Unavailable”.
 
 ## Size metrics
 
