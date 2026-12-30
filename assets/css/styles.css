@@ -293,6 +293,39 @@ h1 {
   position: relative;
 }
 
+.domain-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.domain-legend li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.domain-legend .domain-label {
+  min-width: 0;
+}
+
+.domain-legend .domain-swatch {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.domain-legend .domain-count {
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
 .graph-card {
   position: relative;
   background: transparent;

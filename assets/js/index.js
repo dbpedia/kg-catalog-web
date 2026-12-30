@@ -489,6 +489,21 @@ ORDER BY DESC(?lastModified)`;
       .join("");
   }
 
+  function renderDomainLegend(counts) {
+    const legend = document.getElementById("domain-legend");
+    if (!legend) return;
+    legend.innerHTML = Object.entries(counts)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([domain, count]) => (
+        '<li>' +
+        '<span class="domain-swatch" style="background:' + KGUtils.colorForDomain(domain) + '" aria-hidden="true"></span>' +
+        '<span class="domain-label">' + escapeHtml(domain) +
+        '\u00a0<span class="domain-count">' + count + (count === 1 ? " KG" : " KGs") + '</span></span>' +
+        '</li>'
+      ))
+      .join("");
+  }
+
   function renderViz(data) {
     if (!window.d3) return;
 
@@ -513,7 +528,6 @@ ORDER BY DESC(?lastModified)`;
 
     const domains = Array.from(new Set(data.map((item) => item.domain)));
     const vizData = data;
-    let rootPreviewLabelIds = new Set();
     const hierarchyData = {
       name: "root",
       children: domains.map((domain) => ({
@@ -524,17 +538,8 @@ ORDER BY DESC(?lastModified)`;
     const domainCounts = data.reduce((acc, item) => {
       acc[item.domain] = (acc[item.domain] || 0) + 1;
       return acc;
-    }, {});
-    const countValues = Object.values(domainCounts);
-    const minCount = countValues.length ? Math.min.apply(null, countValues) : 0;
-    const maxCount = countValues.length ? Math.max.apply(null, countValues) : 0;
-
-    function domainLabelSize(domain) {
-      const count = domainCounts[domain] || 1;
-      if (minCount === maxCount) return 13;
-      const ratio = (count - minCount) / (maxCount - minCount);
-      return 11 + ratio * 7;
-    }
+    }, Object.create(null));
+    renderDomainLegend(domainCounts);
 
     function circleWeight(item) {
       return item ? 1 : 0;
@@ -547,7 +552,16 @@ ORDER BY DESC(?lastModified)`;
     let dims = size();
     let W = dims[0];
     let H = dims[1];
-    const VIEW_PADDING_FACTOR = 1.04;
+    // Keep every bubble inside the card and clear of the hint text at its bottom.
+    // The hint wraps to two or three lines on narrow screens, so its height is
+    // measured instead of assumed.
+    const CHART_PADDING = { top: 14, right: 10, bottom: 34, left: 10 };
+    const hint = card.querySelector(".viz-note");
+
+    function bottomInset() {
+      const hintHeight = hint ? hint.getBoundingClientRect().height : 0;
+      return Math.max(CHART_PADDING.bottom, Math.ceil(hintHeight) + 16);
+    }
 
     function pack() {
       return window.d3
@@ -561,38 +575,9 @@ ORDER BY DESC(?lastModified)`;
         );
     }
 
-    function buildRootPreviewLabelIds(packedRoot) {
-      const ids = new Set();
-      (packedRoot.children || []).forEach((domainNode) => {
-        const leaves = (domainNode.children || []).filter((leaf) => !leaf.children && leaf.data && leaf.data.id);
-        if (!leaves.length) return;
-
-        const outerLeaves = leaves.filter((leaf) => {
-          const dist = Math.hypot(leaf.x - domainNode.x, leaf.y - domainNode.y);
-          return dist >= domainNode.r * 0.68;
-        });
-
-        const candidates = outerLeaves.length ? outerLeaves : leaves;
-
-        candidates.sort((a, b) => {
-          const aDist = Math.hypot(a.x - domainNode.x, a.y - domainNode.y);
-          const bDist = Math.hypot(b.x - domainNode.x, b.y - domainNode.y);
-          return bDist - aDist;
-        });
-
-        ids.add(candidates[0].data.id);
-      });
-      return ids;
-    }
-
     let root = pack();
-    rootPreviewLabelIds = buildRootPreviewLabelIds(root);
     let focus = root;
     let view;
-
-    function showAtRootPreview(d) {
-      return d.depth === 2 && rootPreviewLabelIds.has(d.data.id);
-    }
 
     function labelVisibleForFocus(d, focusNode) {
       return d.parent === focusNode;
@@ -605,19 +590,24 @@ ORDER BY DESC(?lastModified)`;
       return px + "px";
     }
 
-    function labelFontSizeForFocus(d, focusNode) {
-      if (d.depth === 1) return domainLabelSize(d.data.name) + "px";
-      if (d.depth === 2) return kgLabelSizeForFocus(d, focusNode);
-      return "10px";
-    }
-
     function labelOpacityForFocus(d, focusNode) {
       if (!labelVisibleForFocus(d, focusNode)) return 0;
       return 1;
     }
 
     function viewTarget(node) {
-      return [node.x, node.y, node.r * 2 * VIEW_PADDING_FACTOR];
+      return [node.x, node.y, node.r * 2];
+    }
+
+    function fitView(target) {
+      const bottom = bottomInset();
+      const width = Math.max(W - CHART_PADDING.left - CHART_PADDING.right, 1);
+      const height = Math.max(H - CHART_PADDING.top - bottom, 1);
+      return {
+        k: Math.min(width / target[2], height / target[2]),
+        dx: (CHART_PADDING.left - CHART_PADDING.right) / 2,
+        dy: (CHART_PADDING.top - bottom) / 2
+      };
     }
 
     svg.selectAll("*").remove();
@@ -675,18 +665,15 @@ ORDER BY DESC(?lastModified)`;
       .attr("text-anchor", "middle")
       .attr("pointer-events", "none")
       .selectAll("text")
-      .data(root.descendants())
+      .data(root.descendants().filter((d) => !d.children))
       .join("text")
       .attr("class", "node-label")
-      .style("font-size", (d) => labelFontSizeForFocus(d, root))
-      .style("font-weight", (d) => (d.depth === 1 ? 700 : 600))
-      .style("fill", (d) => (d.depth === 1 ? KGUtils.colorForDomain(d.data.name) : "#fff"))
+      .style("font-size", (d) => kgLabelSizeForFocus(d, root))
+      .style("font-weight", 600)
+      .style("fill", "#fff")
       .style("fill-opacity", (d) => labelOpacityForFocus(d, root))
       .style("display", (d) => (labelVisibleForFocus(d, root) ? "inline" : "none"))
-      .text((d) => {
-        if (d.children) return d.data.name;
-        return d.data.name;
-      });
+      .text((d) => d.data.name);
 
     function moveTip(e) {
       const rect = card.getBoundingClientRect();
@@ -695,11 +682,11 @@ ORDER BY DESC(?lastModified)`;
     }
 
     function zoomTo(v) {
-      const k = Math.min(W, H) / v[2];
+      const fit = fitView(v);
       view = v;
-      label.attr("transform", (d) => "translate(" + (d.x - v[0]) * k + "," + (d.y - v[1]) * k + ")");
-      node.attr("transform", (d) => "translate(" + (d.x - v[0]) * k + "," + (d.y - v[1]) * k + ")");
-      node.attr("r", (d) => d.r * k);
+      label.attr("transform", (d) => "translate(" + ((d.x - v[0]) * fit.k + fit.dx) + "," + ((d.y - v[1]) * fit.k + fit.dy) + ")");
+      node.attr("transform", (d) => "translate(" + ((d.x - v[0]) * fit.k + fit.dx) + "," + ((d.y - v[1]) * fit.k + fit.dy) + ")");
+      node.attr("r", (d) => d.r * fit.k);
     }
 
     function zoom(event, d) {
@@ -720,7 +707,7 @@ ORDER BY DESC(?lastModified)`;
           return labelVisibleForFocus(ld, focus) || this.style.display === "inline";
         })
         .transition(transition)
-        .style("font-size", (ld) => labelFontSizeForFocus(ld, focus))
+        .style("font-size", (ld) => kgLabelSizeForFocus(ld, focus))
         .style("fill-opacity", (ld) => labelOpacityForFocus(ld, focus))
         .on("start", function (ld) {
           if (labelVisibleForFocus(ld, focus)) this.style.display = "inline";
@@ -775,7 +762,6 @@ ORDER BY DESC(?lastModified)`;
       H = dims[1];
       svg.attr("viewBox", "-" + W / 2 + " -" + H / 2 + " " + W + " " + H);
       root = pack();
-      rootPreviewLabelIds = buildRootPreviewLabelIds(root);
       zoomTo(focus === root ? viewTarget(root) : view);
     });
   }

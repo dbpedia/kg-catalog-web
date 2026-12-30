@@ -151,6 +151,54 @@ test('fixture browser checks', async (t) => {
     assert.equal(await page.locator('#pProfile').getAttribute('href'), 'kg.html?id=missing');
   });
 
+  await t.test('domain names sit in a readable legend and the chart stays inside the card', async () => {
+    for (const width of [1280, 768, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(baseUrl);
+      await eventually(page, () => document.querySelectorAll('#domain-legend li').length === 3);
+      await eventually(page, () => document.querySelectorAll('#graph circle').length > 0);
+      if (width === 1280) {
+        assert.equal(await page.locator('text.node-label').evaluateAll((nodes) =>
+          nodes.filter((node) => getComputedStyle(node).display !== 'none').length), 0,
+        'No text is drawn over the bubbles at the root view');
+        assert.deepEqual(await page.locator('#domain-legend .domain-label').allTextContents(),
+          ['Cross-domain\u00a06 KGs', 'Geography & Environment\u00a02 KGs', 'Domain not specified\u00a01 KG']);
+        assert.deepEqual(await page.locator('#domain-legend .domain-swatch').evaluateAll((nodes) =>
+          nodes.map((node) => getComputedStyle(node).backgroundColor)),
+        ['rgb(45, 75, 143)', 'rgb(15, 143, 166)', 'rgb(45, 75, 143)']);
+        assert.equal(await page.locator('#domain-legend .domain-count').first().evaluate((count) =>
+          getComputedStyle(count).whiteSpace), 'nowrap', 'A count never leaves its name');
+      }
+      const geometry = await page.evaluate(() => {
+        const card = document.querySelector('.graph-card').getBoundingClientRect();
+        const hint = document.querySelector('.viz-note').getBoundingClientRect();
+        const circles = [...document.querySelectorAll('#graph circle')].map((circle) => circle.getBoundingClientRect());
+        const outside = circles.filter((circle) => circle.left < card.left - 1 || circle.right > card.right + 1 ||
+          circle.top < card.top - 1 || circle.bottom > card.bottom + 1).length;
+        const onHint = circles.filter((circle) => circle.left < hint.right && hint.left < circle.right &&
+          circle.top < hint.bottom && hint.top < circle.bottom).length;
+        return { outside, onHint, hintHeight: hint.height, circles: circles.length };
+      });
+      assert.ok(geometry.hintHeight > 0, 'The hint text stays visible at ' + width);
+      assert.ok(geometry.circles > 1);
+      assert.equal(geometry.outside, 0, 'Every bubble stays inside the card at ' + width);
+      assert.equal(geometry.onHint, 0, 'No bubble covers the hint text at ' + width);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(baseUrl);
+    await eventually(page, () => document.querySelectorAll('#graph circle').length > 0);
+    await page.locator('#graph circle').evaluateAll((nodes) =>
+      nodes.find((node) => node.__data__.depth === 1).dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await eventually(page, () => [...document.querySelectorAll('text.node-label')]
+      .some((node) => getComputedStyle(node).display !== 'none'));
+    const visible = await page.locator('text.node-label').evaluateAll((nodes) => nodes
+      .filter((node) => getComputedStyle(node).display !== 'none')
+      .map((node) => ({ depth: node.__data__.depth, text: node.textContent })));
+    assert.ok(visible.every((label) => label.depth === 2), 'Zoomed views label knowledge graphs only');
+    assert.deepEqual(visible.map((label) => label.text).sort(),
+      ['Normal <KG>', 'conflict', 'invalid', 'missing', 'small', 'zero']);
+  });
+
   await t.test('homepage lists share one count request and handle loading, zero and failure', async () => {
     const previous = downloadBatches.length;
     delayDownloads = true;
