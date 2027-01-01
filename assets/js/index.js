@@ -127,6 +127,7 @@ ORDER BY DESC(?lastModified)`;
 
   function labelizeDomain(value) {
     const segment = extractLastSegment(value);
+    if (!segment) return "";
     if (segment.toLowerCase() === "cross-domain") return "Cross-domain";
     return labelizeId(segment);
   }
@@ -304,7 +305,7 @@ ORDER BY DESC(?lastModified)`;
       return KGUtils.parseSizeBytes(row?.updatedKGs?.value);
     } catch (error) {
       console.error("Could not load 30-day KG update count from Databus:", error);
-      return 0;
+      return null;
     }
   }
 
@@ -379,7 +380,7 @@ ORDER BY DESC(?lastModified)`;
     if (!statGraphs || !statUpdated30 || !statTopDomain) return;
 
     statGraphs.textContent = KGUtils.formatNumber(data.length);
-    statUpdated30.textContent = KGUtils.formatNumber(updatedCount || 0);
+    statUpdated30.textContent = updatedCount === null ? "Unavailable" : KGUtils.formatNumber(updatedCount);
     statTopDomain.textContent = topDomain[0] + " (" + topDomain[1] + " KGs)";
   }
 
