@@ -22,7 +22,7 @@ WHERE {
   OPTIONAL { ?kgDatabusUri void:sparqlEndpoint ?sparqlEndpoint . }
   OPTIONAL {
     ?kgDatabusUri schema:maintainer ?maintainer .
-    ?maintainer foaf:name ?maintainerName .
+    OPTIONAL { ?maintainer foaf:name ?maintainerName . }
     OPTIONAL { ?maintainer foaf:mbox ?maintainerMbox . }
   }
 }`;
@@ -460,13 +460,14 @@ ORDER BY DESC(?lastModified)`;
     const maintainersText = item.maintainers && item.maintainers.length
       ? item.maintainers
           .map((maintainer) => {
-            const name = e(maintainer.name || "Unknown maintainer");
+            const name = e(maintainer.name);
             const email = String(maintainer.email || "").trim();
             if (!email) return name;
 
             const href = /^mailto:/i.test(email) ? email : "mailto:" + email;
             const label = email.replace(/^mailto:/i, "");
-            return name + ' (<a target="_blank" rel="noopener" href="' + e(href) + '">' + e(label) + "</a>)";
+            const link = '<a target="_blank" rel="noopener" href="' + e(href) + '">' + e(label) + "</a>";
+            return name ? name + " (" + link + ")" : link;
           })
           .join(", ")
       : "n/a";
@@ -582,7 +583,7 @@ ORDER BY DESC(?lastModified)`;
 
       const maintainerName = String(row.maintainerName?.value || "").trim();
       const maintainerMbox = String(row.maintainerMbox?.value || "").trim();
-      if (maintainerName) {
+      if (maintainerName || maintainerMbox) {
         const key = maintainerName.toLowerCase() + "|" + maintainerMbox.toLowerCase();
         const exists = existing.maintainers.some((m) => (m.name.toLowerCase() + "|" + m.email.toLowerCase()) === key);
         if (!exists) {
