@@ -39,7 +39,7 @@ ORDER BY ASC(BOUND(?complete))`;
   }
 
   function versionKey(label) {
-    const date = /^(\d{4})([-.])(\d{2})(?:\2(\d{2}))?$/.exec(label);
+    const date = /^(\d{4})([-.])(\d{2})(?:\2(\d{2})(?:\.(\d+)\.(\d+)\.(\d+))?)?$/.exec(label);
     if (date) {
       const year = Number(date[1]), month = Number(date[3]), day = Number(date[4] || 1);
       const calendar = new Date(0);
@@ -48,7 +48,7 @@ ORDER BY ASC(BOUND(?complete))`;
           calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) {
         throw new Error("Invalid calendar version");
       }
-      return { scheme: date[4] ? "day" : "month", parts: [year, month, day] };
+      return { scheme: date[4] ? "day" : "month", parts: [year, month, day, ...date.slice(5).filter((part) => part !== undefined).map(BigInt)] };
     }
     if (!/^v?[0-9]+(?:\.[0-9]+)*$/.test(label)) throw new Error("Unsupported version label");
     const parts = label.replace(/^v/, "").split(".").map(BigInt);

@@ -162,3 +162,14 @@ test('accepts a calendar release with dot and dash separators for the same schem
   `;
   assert.deepEqual(await setup({ data }).load(), { state: 'empty', total: 0 });
 });
+
+
+test('selects the newest same day release by numeric suffix', async () => {
+  const data = prefixes + `
+    <demo> a db:Group ; db:account catalog: .
+    <demo/a/older> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/a> ; dct:hasVersion "2026.12.24" ; dcat:distribution <demo/a/older#one> .
+    <demo/a/middle> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/a> ; dct:hasVersion "2026.12.24.1.2.3" ; dcat:distribution <demo/a/middle#one> .
+    <demo/a/latest> a db:Version ; db:account catalog: ; db:group <demo> ; db:artifact <demo/a> ; dct:hasVersion "2026.12.24.1.10.0" .
+  `;
+  assert.deepEqual(await setup({ data }).load(), { state: 'empty', total: 0 });
+});
